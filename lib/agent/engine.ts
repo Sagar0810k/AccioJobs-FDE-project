@@ -2,6 +2,7 @@
 import { detectLanguage, type Language } from "./language";
 import { resolveDeliveryDate } from "./date";
 import { t } from "./templates";
+import { parseAddressParts, isAddressComplete } from "./address";
 
 export type ConversationStateName =
   | "AWAIT_INTENT"
@@ -15,6 +16,7 @@ export type ConversationStateName =
 export type AgentAction =
   | { kind: "opt_out" }
   | { kind: "reattempt"; date: string; slot: Slot }
+  | { kind: "address_update"; line1: string; landmark: string; pincode: string }
   | { kind: "handoff"; reason: string };
 
 export type AgentState = {
@@ -24,7 +26,10 @@ export type AgentState = {
   context: {
     date?: string;
     slot?: Slot;
-    actionType?: "reattempt";
+    line1?: string;
+    landmark?: string;
+    pincode?: string;
+    actionType?: "reattempt" | "address_update";
   };
   handoffReason?: string;
 };
@@ -34,6 +39,7 @@ export type HandleMessageInput = {
   message: string;
   now: Date;
   reasonCode?: string;
+  pincodeServiceable?: boolean | null;
 };
 
 export type HandleMessageResult = {
@@ -84,6 +90,13 @@ export function handleMessage(input: HandleMessageInput): HandleMessageResult {
           [`Confirmed. Delivery reattempt booked for ${formatDateForConfirm(base.context.date!)}, ${base.context.slot!}.`],
         );
       }
+      if (base.context.actionType === "address_update" && base.context.line1 && base.context.landmark && base.context.pincode) {
+        return withAction(
+          { ...base, state: "DONE", attempts: 0 },
+          [{ kind: "address_update", line1: base.context.line1, landmark: base.context.landmark, pincode: base.context.pincode }],
+          [`Confirmed. Address updated (pincode ${base.context.pincode}).`],
+        );
+      }
       return withAction(
         { ...base, state: "HANDOFF", handoffReason: "confirm_missing_context" },
         [{ kind: "handoff", reason: "confirm_missing_context" }],
@@ -91,6 +104,9 @@ export function handleMessage(input: HandleMessageInput): HandleMessageResult {
       );
     }
     if (yn === "no") {
+      if (base.context.actionType === "address_update") {
+        return reply({ ...base, state: "AWAIT_DETAILS", attempts: 0 }, [t(base.language, "ask_address")]);
+      }
       return reply(
         { ...base, state: "AWAIT_DETAILS", attempts: 0 },
         ["Okay. What day and time should we come?"],
@@ -99,6 +115,41 @@ export function handleMessage(input: HandleMessageInput): HandleMessageResult {
     // fall through to parsing if they provided new details
   }
 
+
+  // Address update flow (only for address-issue cases or active address correction)
+  if (input.reasonCode === "ADDRESS_ISSUE" || base.context.actionType === "address_update") {
+    const parts = parseAddressParts(text);
+    const merged = {
+      line1: parts.line1 ?? base.context.line1,
+      landmark: parts.landmark ?? base.context.landmark,
+      pincode: parts.pincode ?? base.context.pincode,
+    };
+    const hasAnyAddress = Boolean(parts.line1 || parts.landmark || parts.pincode);
+    if (hasAnyAddress || base.context.actionType === "address_update") {
+      const next: AgentState = { ...base, context: { ...base.context, ...merged, actionType: "address_update" } };
+      if (!isAddressComplete({ line1: next.context.line1 ?? null, landmark: next.context.landmark ?? null, pincode: next.context.pincode ?? null })) {
+        next.state = "AWAIT_DETAILS";
+        next.attempts = 0;
+        return reply(next, [t(next.language, "ask_address")]);
+      }
+      if (input.pincodeServiceable === false) {
+        next.state = "AWAIT_DETAILS";
+        next.attempts = 0;
+        return reply(next, ["This pincode is not serviceable. Please share a different 6-digit pincode or corrected address."]);
+      }
+      if (input.pincodeServiceable === true) {
+        next.state = "AWAIT_CONFIRM";
+        next.attempts = 0;
+        const details = `${next.context.line1}, near ${next.context.landmark}, ${next.context.pincode}`;
+        return reply(next, [t(next.language, "confirm_address", { details })]);
+      }
+      // Serviceability unknown in pure core: ask orchestrator to check by returning handoff? No.
+      // Keep in AWAIT_DETAILS and ask for confirmation only after check; orchestrator should pass pincodeServiceable.
+      next.state = "AWAIT_DETAILS";
+      next.attempts = 0;
+      return reply(next, [t(next.language, "ask_address")]);
+    }
+  }
   // 6. Local parsers
   const slot = detectSlot(text);
   const dateRes = resolveDeliveryDate({ text, now: input.now });
@@ -109,6 +160,12 @@ export function handleMessage(input: HandleMessageInput): HandleMessageResult {
     return reply(
       { ...base, state: "AWAIT_DETAILS", attempts: 0 },
       [t(base.language, "sunday_unavailable")],
+    );
+  }
+  if (!dateRes.ok && dateRes.reason === "out_of_range") {
+    return reply(
+      { ...base, state: "AWAIT_DETAILS", attempts: 0 },
+      ["Please choose a day within the next 3 days (today to day after tomorrow)."],
     );
   }
 
