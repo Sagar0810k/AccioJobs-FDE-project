@@ -179,6 +179,56 @@ describe("createTmsClient", () => {
     }
   });
 
+  it("retries on 429 without Retry-After using backoff and does not retry 4xx", async () => {
+    let attempts = 0;
+    const fake = await startFakeTms((req, res) => {
+      attempts += 1;
+      if (req.url === "/v1/pincodes/110001") {
+        if (attempts === 1) {
+          res.statusCode = 429;
+          res.end("slow down");
+          return;
+        }
+        res.statusCode = 200;
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify({ pincode: "110001", serviceable: true }));
+        return;
+      }
+      if (req.url === "/v1/shipments/BAD/address") {
+        res.statusCode = 400;
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify({ error: "bad address" }));
+        return;
+      }
+      res.statusCode = 404;
+      res.end();
+    });
+
+    const sleep = vi.fn(async () => {});
+    const client = createTmsClient({ baseUrl: fake.url, apiKey: "k", sleep, random: () => 0 });
+
+    try {
+      const ok = await client.checkPincode("110001");
+      expect(ok).toMatchObject({ serviceable: true });
+      expect(sleep).toHaveBeenCalledWith(1000);
+
+      await expect(
+        client.updateAddress({
+          awb: "BAD",
+          line1: "x",
+          landmark: "y",
+          city: "Delhi",
+          pincode: "110001",
+          idempotencyKey: "idem-bad",
+        }),
+      ).rejects.toMatchObject({ status: 400 });
+      // 2 requests for pincode (429 + success) + 1 for bad address = 3
+      expect(fake.requests).toHaveLength(3);
+    } finally {
+      await fake.close();
+    }
+  });
+
   it("retries after lost response but keeps same idempotency key (no double booking)", async () => {
     const seenKeys = new Map<string, number>();
     let attempts = 0;
