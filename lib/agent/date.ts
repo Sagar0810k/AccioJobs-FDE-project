@@ -36,9 +36,10 @@ export function addDaysIso(isoDate: string, days: number): string {
 
 function detectOffset(text: string): number | null {
   const t = text.toLowerCase().trim();
-  if (/\b(day after tomorrow|parso|परसों|நாளை மறுநாள்)\b/i.test(t)) return 2;
-  if (/\b(tomorrow|kal|कल|நாளை)\b/i.test(t)) return 1;
-  if (/\b(today|aaj|आज|இன்று)\b/i.test(t)) return 0;
+  const has = (re: RegExp) => re.test(t);
+  if (has(/\b(day after tomorrow|parso)\b/i) || has(/परसों|நாளை மறுநாள்/)) return 2;
+  if (has(/\b(tomorrow|kal)\b/i) || has(/कल|நாளை/)) return 1;
+  if (has(/\b(today|aaj)\b/i) || has(/आज|இன்று/)) return 0;
   if (/\bnext week\b/i.test(t)) return 7;
   return null;
 }

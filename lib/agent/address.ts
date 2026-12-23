@@ -24,6 +24,8 @@ export function parseAddressParts(text: string): AddressParts {
   if (pincode) {
     withoutPincode = raw.replace(new RegExp(`(?<!\\d)${pincode}(?!\\d)`), " ");
   }
+  // Remove phone numbers to avoid PII leakage/corrupted address capture
+  withoutPincode = withoutPincode.replace(/(?:\+?\d[\s-]?){10,13}/g, " ");
 
   // Landmark markers (en/hinglish/hi/ta)
   const markerRe = /(near|landmark|ke\s+paas|के\s+पास|அருகில்)\s*[:\-]?\s*(.+)$/i;

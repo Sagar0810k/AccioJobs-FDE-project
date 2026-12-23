@@ -20,18 +20,19 @@ export function detectSlot(text: string): Slot | null {
 export function detectYesNo(text: string): YesNo | null {
   const t = norm(text);
   // Check no first for phrases like "not now"? but keep simple.
-  if (hasAny(t, [/\b(no|nahi|nah)\b/i, /नहीं/, /இல்லை/])) return "no";
-  if (hasAny(t, [/\b(yes|haan|han|ha|sahi|theek|ok|okay)\b/i, /हाँ/, /सही/, /ठीक/, /ஆம்/, /சரி/])) return "yes";
+  if (hasAny(t, [/\b(no|nahi|nah|nope)\b/i, /नहीं/, /இல்லை/])) return "no";
+  if (hasAny(t, [/\b(yes|haan|han|ha|sahi|theek|ok|okay|sure|confirm)\b/i, /हाँ/, /सही/, /ठीक/, /ஆம்/, /ஆமாம்/, /சரி/])) return "yes";
   return null;
 }
 
 export function detectOptOut(text: string): boolean {
   const raw = text.trim();
-  const t = norm(raw);
+  const t = norm(raw).replace(/[!.?,]+$/g, "").trim();
   if (!t) return false;
 
-  // Whole message is STOP/stop
   if (t === "stop") return true;
+  // common wrappers: "please stop", "stop please", "stop it"
+  if (/^(please\s+stop|stop\s+please|stop\s+it|kindly\s+stop)$/.test(t)) return true;
 
   // Clear stop-messaging phrases
   const patterns = [
@@ -40,7 +41,7 @@ export function detectOptOut(text: string): boolean {
     /\bdon't\s+(message|text|contact|call)\b/i,
     /\bunsubscribe\b/i,
     /\b(bhejna\s+band\s+karo|band\s+karo|mat\s+bhejo|message\s+mat\s+karo)\b/i,
-    /\b(நிறுத்துங்கள்|செய்தி வேண்டாம்)\b/i,
+    /(செய்தி அனுப்ப வேண்டாம்|நிறுத்து)/,
   ];
   return patterns.some((p) => p.test(raw));
 }

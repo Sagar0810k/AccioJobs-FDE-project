@@ -149,6 +149,11 @@ export function handleMessage(input: HandleMessageInput): HandleMessageResult {
     );
   }
 
+  // Terminal states: do not resurrect or emit actions.
+  if (base.state === "OPTED_OUT" || base.state === "CLOSED" || base.state === "HANDOFF") {
+    return { state: base, replies: [], actions: [], debug: { reason: "terminal_state" } };
+  }
+
   // 2. Human mode - pure core does not reply; orchestrator owns human handling.
   if (input.mode === "human") {
     return { state: base, replies: [], actions: [], debug: { reason: "human_mode" } };
