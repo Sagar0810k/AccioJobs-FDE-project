@@ -1,4 +1,4 @@
-# Dellivery NDR Rescue
+﻿# Dellivery NDR Rescue
 
 Chat-based NDR (non-delivery report) rescue system: reach customers quickly, confirm the next delivery outcome, and write it back to TMS safely. Built for the AccioJobs FDE Round 2 build.
 
@@ -182,3 +182,4 @@ See [`docs/ai-usage-log.md`](./docs/ai-usage-log.md).
 - Idempotent writes only (same intent => same idempotency key).
 - Rules first; model output is untrusted structured data.
 - No false promises (refunds/discounts/free delivery/exact time).
+
