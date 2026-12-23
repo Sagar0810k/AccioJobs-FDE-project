@@ -1,6 +1,7 @@
 ﻿import { detectOptOut, detectSlot, detectYesNo, type Slot } from "./parse";
 import { detectLanguage, type Language } from "./language";
 import { resolveDeliveryDate } from "./date";
+import { t } from "./templates";
 
 export type ConversationStateName =
   | "AWAIT_INTENT"
@@ -68,7 +69,7 @@ export function handleMessage(input: HandleMessageInput): HandleMessageResult {
     return withAction(
       { ...base, state: "OPTED_OUT" },
       [{ kind: "opt_out" }],
-      ["You have been opted out. We will not message you again."],
+      [t(language, "opted_out")],
     );
   }
 
@@ -104,25 +105,48 @@ export function handleMessage(input: HandleMessageInput): HandleMessageResult {
   const hasDate = dateRes.ok;
   const hasSlot = slot !== null;
 
-  if (hasDate || hasSlot || base.state === "AWAIT_DETAILS" || base.state === "AWAIT_INTENT") {
+  if (!dateRes.ok && dateRes.reason === "sunday") {
+    return reply(
+      { ...base, state: "AWAIT_DETAILS", attempts: 0 },
+      [t(base.language, "sunday_unavailable")],
+    );
+  }
+
+  if (hasDate || hasSlot) {
     const next: AgentState = { ...base, context: { ...base.context } };
     if (hasDate) next.context.date = dateRes.date;
     if (hasSlot) next.context.slot = slot;
-    if (hasDate || hasSlot) next.context.actionType = "reattempt";
+    next.context.actionType = "reattempt";
 
     if (!next.context.date) {
       next.state = "AWAIT_DETAILS";
       next.attempts = 0;
-      return reply(next, ["Which day should we come? (today to next 3 days)"]);
+      return reply(next, [t(next.language, "ask_day")]);
     }
     if (!next.context.slot) {
       next.state = "AWAIT_DETAILS";
       next.attempts = 0;
-      return reply(next, ["What time works best: morning, afternoon, or evening?"]);
+      return reply(next, [t(next.language, "ask_slot")]);
     }
     next.state = "AWAIT_CONFIRM";
     next.attempts = 0;
     return reply(next, [confirmText(next.context.date, next.context.slot)]);
+  }
+
+  // If we're awaiting details but got no parseable date/slot, count as not understood.
+  if (base.state === "AWAIT_DETAILS" || base.state === "AWAIT_INTENT") {
+    const attempts = base.attempts + 1;
+    if (attempts >= 2) {
+      return withAction(
+        { ...base, state: "HANDOFF", attempts, handoffReason: "not_understood" },
+        [{ kind: "handoff", reason: "not_understood" }],
+        [t(base.language, "handoff")],
+      );
+    }
+    return reply(
+      { ...base, state: base.state === "AWAIT_INTENT" ? "AWAIT_INTENT" : "AWAIT_DETAILS", attempts },
+      [t(base.language, "not_understood")],
+    );
   }
 
   // 8. Not understood
@@ -131,7 +155,7 @@ export function handleMessage(input: HandleMessageInput): HandleMessageResult {
     return withAction(
       { ...base, state: "HANDOFF", attempts, handoffReason: "not_understood" },
       [{ kind: "handoff", reason: "not_understood" }],
-      ["I'm connecting you with our team for help."],
+      [t(base.language, "handoff")],
     );
   }
   return reply({ ...base, attempts }, ["Sorry, I didn't understand. Please reply with the day and time (for example: tomorrow evening)."]);

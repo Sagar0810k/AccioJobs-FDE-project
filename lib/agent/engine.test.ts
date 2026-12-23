@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+﻿import { describe, expect, it } from "vitest";
 import { handleMessage, type AgentState } from "./engine";
 
 const baseState = (): AgentState => ({
@@ -42,5 +42,26 @@ describe("agent engine", () => {
     expect(s2.actions).toEqual([
       { kind: "reattempt", date: "2025-12-24", slot: "evening" },
     ]);
+  });
+
+  it("rejects Sunday and asks for another day", () => {
+    const res = handleMessage({
+      state: baseState(),
+      message: "day after tomorrow evening",
+      now: new Date("2025-12-26T10:00:00Z"), // +2 => 2025-12-28 Sunday
+      reasonCode: "CUSTOMER_NOT_REACHABLE",
+    });
+    expect(res.state.state).toBe("AWAIT_DETAILS");
+    expect(res.actions).toEqual([]);
+    expect(res.replies[0]).toMatch(/Sunday/i);
+  });
+
+  it("hands off after two not-understood messages", () => {
+    const s1 = handleMessage({ state: baseState(), message: "???", now: new Date("2025-12-23T10:00:00Z") });
+    expect(s1.state.state).toBe("AWAIT_INTENT");
+    expect(s1.state.attempts).toBe(1);
+    const s2 = handleMessage({ state: s1.state, message: "still ???", now: new Date("2025-12-23T10:00:00Z") });
+    expect(s2.state.state).toBe("HANDOFF");
+    expect(s2.actions).toEqual([{ kind: "handoff", reason: "not_understood" }]);
   });
 });
