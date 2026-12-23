@@ -32,6 +32,48 @@ Create AGENTS.md from section 1, and the agent files from section 10.
 List anything in the plan that is unclear or conflicts with the TMS docs.
 ```
 
+## 0.1 Skills (use before any step)
+
+Before starting any step/layer/task, load and use the relevant skill(s) to improve productivity, quality, and safety. Prefer the smallest relevant set; do not skip a skill when it clearly applies.
+
+**Available skills to use in this project:**
+- `browser` — inspect/check deployed UI, network/console, screenshots when validating flows.
+- `agent-cost-report` — generate cost/failure economics report when asked.
+- `babysit` — watch PR/checks/comments until clean when PR work is active.
+- `brainstorming` — before creative/ambiguous feature or design decisions.
+- `build` — automate plan -> do -> babysit workflow when requested.
+- `build-and-release` — automate build + merge + release workflow when requested.
+- `design-system` — tokens/components/slide/design-system decisions.
+- `diagnosing-superpowers` — diagnose why a session/skill/workflow went wrong.
+- `using-superpowers` — establish skill-first workflow at task start.
+- `dispatching-parallel-agents` — parallelize independent subtasks safely.
+- `executing-plans` — execute plan inline when subagent-driven flow is not used.
+- `smart-explore` — structural codebase exploration (AST/outline/search) before wide reads.
+- `frontend-design` — distinctive UI/visual direction for new/reshaped interfaces.
+- `graphify` — build/query knowledge graph for large/unfamiliar codebase understanding.
+- `owner-goals` — map owner goals from prompts when requested.
+- `handoff` — produce HANDOFF.md when context needs clean continuation.
+- `how-it-works` — explain claude-mem behavior/storage when asked.
+- `knowledge-agent` — build/query focused knowledge corpora from observations.
+- `karpathy-guidelines` — reduce coding mistakes; use during writing/review/refactor.
+- `learn-codebase` — prime by reading source files fully for unfamiliar codebase.
+- `make-plan` — create detailed phased implementation plan before execution.
+- `mem-search` — search prior claude-mem observations (search -> timeline -> get_observations).
+- `task-observer` — capture reusable workflow/skill-improvement observations during work.
+- `pathfinder` — map architecture/duplication and propose unified paths before refactor.
+- `ponytail-suite` — lazy/smallest-correct-change mode; review/audit/debt/gain helpers.
+- `receiving-code-review` — handle review feedback with technical verification.
+- `requesting-code-review` — request review after major tasks/before merge.
+- `ui-styling` — shadcn/Tailwind/ui styling implementation guidance.
+- `timeline-report` — generate project timeline narrative report from claude-mem.
+- `test-driven-development` — write failing test first for features/bugfixes.
+- `ui-ux-pro-max` — UI/UX design intelligence, accessibility, layout, motion, stacks.
+- `using-git-worktrees` — isolate feature work in worktrees when needed.
+- `vibesec` — security scan/check for AI-generated code risks.
+- `writing-skills` — create/edit/verify skills when skill work is requested.
+
+**Rule:** At the start of each work step, pick relevant skills from this list first (and invoke them), then proceed with implementation/review/testing. Record meaningful skill usage in the AI usage log.
+
 ---
 
 ## 1. Principles (copy into AGENTS.md)
