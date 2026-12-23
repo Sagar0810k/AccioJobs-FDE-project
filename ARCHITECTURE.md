@@ -6,7 +6,8 @@ This document describes the intended system design for Dellivery NDR Rescue (per
 
 - **Implemented now:** Layer 1 scaffold + Supabase/Postgres migration + /api/health deployed. Layer 2 TMS client (lib/tms) with retries/backoff/429 handling/idempotency headers + tests. Layer 3 sync foundation (lib/service/sync*, sync_state migration, webhook stub). Layer 4 agent-core slices (lib/agent/*: parsers, templates, pure engine) with tests.
 - **Implemented (Layer 3/4 completion pass):** Bounded sync runtime (lib/service/sync-runtime.ts), header-auth /api/tick and webhook-triggered bounded sync, additive sync index migration, agent-core contract gaps closed (templates, reattempt gating, pincode-check contract, action->outbox mapping).
-- **Not implemented yet:** Full orchestrator/outbox write-back worker, eval routes, LLM fallback integration, ops UI, customer chat/demo polish, reminder scheduling/persistence flow.
+- **Implemented (Layer 5 pilot scope):** Orchestrator turn handling (lib/service/orchestrator.ts), outbox intent/claim/retry (lib/service/outbox.ts), TMS executor with timeout-unknown classification (lib/service/tms-executor.ts), outbox drain in tick (lib/service/tick.ts), additive migration 004.
+- **Not implemented yet:** Eval routes, LLM fallback integration, ops UI, customer chat/demo polish, reminder scheduling/persistence flow, cron scheduler registration.
 
 ## High-Level System Diagram
 
@@ -215,5 +216,6 @@ erDiagram
 - **Pilot:** current design (Next.js + Supabase + outbox).
 - **10x:** proper queue, separate sync worker, DB-side metrics.
 - **100x:** higher/batched TMS throughput, partitioned events, push updates instead of polling.
+
 
 

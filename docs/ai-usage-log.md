@@ -20,3 +20,4 @@ pm run lint |
 pm run typecheck && npm run lint && npm test (65 tests) |
 | 2025-12-23 | OpenCode (GPT-5.2) | Blocker-2 Layer 4 core fixes (subagent backend) | Address trap/negation/today-slot-over/confirm-conflict/pincode binding/capability gating + tests | Some English replies/capability gaps remain; no orchestrator yet | 
 pm run typecheck && npm run lint && npm test (84 tests) |
+| 2025-12-23 | OpenCode (GPT-5.2) | Layer 5 orchestrator/outbox/tick (subagent backend + main fix) | Lease+d edupe+tx intent+TMS executor+outbox drain+tick wiring | Fixed PG savepoint bug on outbox unique conflict; DB-gated tests needed longer timeout on remote DB | typecheck/lint/test pass; orchestrator DB tests pass with env+timeout |
