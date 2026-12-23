@@ -1,6 +1,6 @@
-import { NextResponse } from "next/server";
+﻿import { NextResponse } from "next/server";
 import { getEnv } from "@/lib/env";
-import { runSyncRuntime } from "@/lib/service/sync-runtime";
+import { runTick } from "@/lib/service/tick";
 
 export const dynamic = "force-dynamic";
 
@@ -19,10 +19,10 @@ export async function POST(request: Request) {
   }
 
   try {
-    const result = await runSyncRuntime({ perPage: 50, maxPages: 2 });
+    const result = await runTick({ perPage: 50, maxPages: 2, outboxLimit: 25 });
     return NextResponse.json({ ok: true, ...result });
   } catch {
     // Do not leak internals/secrets.
-    return NextResponse.json({ ok: false, error: "sync_failed" }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "tick_failed" }, { status: 500 });
   }
 }

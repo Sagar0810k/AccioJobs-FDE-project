@@ -1,0 +1,566 @@
+﻿import type { Pool, PoolClient } from "pg";
+import { getPool } from "@/lib/db";
+import {
+  handleMessage,
+  type AgentAction,
+  type AgentState,
+  type ConversationStateName,
+} from "@/lib/agent/engine";
+import type { Language } from "@/lib/agent/language";
+import { t } from "@/lib/agent/templates";
+import {
+  acquireConversationLease,
+  appendEvent,
+  getBotRepliesForClientId,
+  getConversationById,
+  getConversationByPublicToken,
+  getConversationByTenantNdr,
+  insertMessage,
+  releaseConversationLease,
+  updateConversationState,
+  type ConversationRow,
+} from "./conversation-repo";
+import {
+  agentActionToTmsIntent,
+  buildOutboxIdempotencyKey,
+  claimOutboxBatch,
+  insertOutboxIntent,
+  markOutboxDone,
+  markOutboxFailedTerminal,
+  markOutboxRetry,
+  nextOutboxRetryAt,
+  type OutboxRow,
+} from "./outbox";
+import { executeOutboxRow } from "./tms-executor";
+import type { TmsClient } from "@/lib/tms/client";
+
+type Db = Pool;
+
+async function withTx<T>(db: Db, fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await db.connect();
+  try {
+    await client.query("begin");
+    const result = await fn(client);
+    await client.query("commit");
+    return result;
+  } catch (err) {
+    try {
+      await client.query("rollback");
+    } catch {
+      // ignore rollback error; original error is more useful
+    }
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+export type HandleInboundInput = {
+  conversationId?: string;
+  publicToken?: string;
+  tenantId?: string;
+  ndrId?: string;
+  clientId?: string | null;
+  message: string;
+  now: Date;
+  db?: Db;
+  tmsClient?: TmsClient | null;
+  leaseMs?: number;
+};
+
+export type HandleInboundResult = {
+  ok: boolean;
+  conversationId?: string;
+  state?: string;
+  replies: string[];
+  deduped?: boolean;
+  busy?: boolean;
+  handoffReason?: string;
+  error?: string;
+};
+
+type ShipmentContext = {
+  city: string | null;
+  payment_mode: string | null;
+  reason_code: string | null;
+};
+
+
+function asLanguage(value: unknown): Language {
+  return value === "hi" || value === "ta" || value === "hinglish" || value === "en" ? value : "en";
+}
+
+function asState(value: unknown): ConversationStateName {
+  const s = typeof value === "string" ? value : "AWAIT_INTENT";
+  if (s === "AWAIT_INTENT" || s === "AWAIT_DETAILS" || s === "AWAIT_CONFIRM" || s === "DONE" || s === "HANDOFF" || s === "CLOSED" || s === "OPTED_OUT") return s;
+  return "AWAIT_INTENT";
+}
+
+function toAgentState(conv: ConversationRow): AgentState {
+  const ctx = (conv.context && typeof conv.context === "object" ? conv.context : {}) as AgentState["context"];
+  return {
+    state: asState(conv.state),
+    language: asLanguage(conv.language),
+    attempts: typeof conv.attempts === "number" ? conv.attempts : 0,
+    context: ctx ?? {},
+    handoffReason: conv.handoff_reason ?? undefined,
+  };
+}
+
+async function loadShipmentContext(db: Pick<Pool, "query">, conv: ConversationRow): Promise<ShipmentContext | null> {
+  if (!conv.tenant_id || !conv.awb) return null;
+  const res = await db.query<ShipmentContext>(
+    `select city, payment_mode, reason_code from shipments where tenant_id = $1 and awb = $2 limit 1`,
+    [conv.tenant_id, conv.awb],
+  );
+  return res.rows[0] ?? null;
+}
+
+function safeTeamConfirmReply(language: Language): string {
+  // No promise of outcome/time. Neutral and safe.
+  switch (language) {
+    case "hi":
+      return "Thanks. Aapka request note kar liya hai. Hamari team confirm karegi.";
+    case "ta":
+      return "Nandri. Ungal request-ai note pannittom. Engal team confirm pannuvaanga.";
+    case "hinglish":
+      return "Thanks. Aapka request note kar liya hai. Hamari team confirm karegi.";
+    default:
+      return "Thanks. Your request is noted. Our team will confirm.";
+  }
+}
+
+function safeTerminalErrorReply(language: Language): string {
+  switch (language) {
+    case "hi":
+      return "Abhi request process nahi ho paaya. Ek agent aapse help karega.";
+    case "ta":
+      return "Ippo request process panna mudiyala. Oru agent ungalukku help pannuvaanga.";
+    case "hinglish":
+      return "Abhi request process nahi ho paaya. Ek agent aapse help karega.";
+    default:
+      return "We could not process this request now. An agent will assist you.";
+  }
+}
+
+function safeOptOutReply(language: Language): string {
+  return t(language, "opted_out");
+}
+
+function isPgUniqueViolation(err: unknown): boolean {
+  return !!err && typeof err === "object" && (err as { code?: unknown }).code === "23505";
+}
+
+async function insertOutboundMessages(
+  db: Pick<Pool, "query">,
+  input: { conversationId: string; replies: string[]; meta?: Record<string, unknown> },
+): Promise<void> {
+  for (const body of input.replies) {
+    await db.query(
+      `insert into messages (conversation_id, sender, body, meta) values ($1,'bot',$2,$3::jsonb)`,
+      [input.conversationId, body, JSON.stringify(input.meta ?? {})],
+    );
+  }
+}
+
+async function resolveConversation(db: Pick<Pool, "query">, input: HandleInboundInput): Promise<ConversationRow | null> {
+  if (input.conversationId) return await getConversationById(db, input.conversationId);
+  if (input.publicToken) return await getConversationByPublicToken(db, input.publicToken);
+  if (input.tenantId && input.ndrId) return await getConversationByTenantNdr(db, { tenantId: input.tenantId, ndrId: input.ndrId });
+  return null;
+}
+
+type ActionInsertResult =
+  | { kind: "none" }
+  | { kind: "inserted"; outbox: OutboxRow; action: AgentAction }
+  | { kind: "duplicate"; outbox: OutboxRow; action: AgentAction }
+  | { kind: "conflicting_outcome"; action: AgentAction };
+
+async function planAndInsertAction(
+  tx: PoolClient,
+  conv: ConversationRow,
+  action: AgentAction,
+): Promise<ActionInsertResult> {
+  if (!conv.tenant_id || !conv.ndr_id || !conv.awb) {
+    // Cannot safely write to TMS without ids.
+    return { kind: "conflicting_outcome", action };
+  }
+
+  // Minimal city context for address updates (no PII). Empty string is not acceptable.
+  const shipment = await loadShipmentContext(tx, conv);
+  const city = shipment?.city ?? null;
+  const intent = agentActionToTmsIntent(action, { awb: conv.awb, city });
+  if (!intent) return { kind: "none" };
+
+  // Block address write when required city is missing (fail closed, no bad TMS write).
+  if (intent.action === "address" && !asString((intent.payload as Record<string, unknown>).city)) {
+    return { kind: "conflicting_outcome", action };
+  }
+
+  const idempotencyKey = buildOutboxIdempotencyKey({
+    tenantId: conv.tenant_id,
+    ndrId: conv.ndr_id,
+    action: intent.action,
+    payload: intent.payload,
+  });
+
+  // Savepoint so a unique-constraint conflict does not abort the outer transaction.
+  await tx.query("savepoint outbox_intent");
+  try {
+    const inserted = await insertOutboxIntent(tx, {
+      tenantId: conv.tenant_id,
+      ndrId: conv.ndr_id,
+      awb: conv.awb,
+      conversationId: conv.id,
+      intent,
+      idempotencyKey,
+    });
+    await tx.query("release savepoint outbox_intent");
+    return inserted.inserted
+      ? { kind: "inserted", outbox: inserted.row, action }
+      : { kind: "duplicate", outbox: inserted.row, action };
+  } catch (err) {
+    await tx.query("rollback to savepoint outbox_intent");
+    await tx.query("release savepoint outbox_intent");
+    // Same NDR+kind but different outcome payload/action => unique (tenant_id, ndr_id, kind) conflict.
+    if (isPgUniqueViolation(err)) {
+      return { kind: "conflicting_outcome", action };
+    }
+    throw err;
+  }
+}
+
+function asString(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value : null;
+}
+
+export async function handleInboundMessage(input: HandleInboundInput): Promise<HandleInboundResult> {
+  const db = input.db ?? getPool();
+  const conv = await resolveConversation(db, input);
+  if (!conv) return { ok: false, replies: [], error: "conversation_not_found" };
+
+  // Lease before any write.
+  const leased = await acquireConversationLease(db, {
+    conversationId: conv.id,
+    now: input.now,
+    leaseMs: input.leaseMs,
+  });
+  if (!leased) {
+    return { ok: false, conversationId: conv.id, state: conv.state, replies: [], busy: true };
+  }
+
+  try {
+    // Dedupe inbound by (conversation_id, client_id).
+    const inbound = await insertMessage(db, {
+      conversationId: conv.id,
+      sender: "customer",
+      body: input.message,
+      clientId: input.clientId ?? null,
+      meta: input.clientId ? { client_id: input.clientId } : null,
+    });
+    if (!inbound.inserted && input.clientId) {
+      const replies = await getBotRepliesForClientId(db, { conversationId: conv.id, clientId: input.clientId });
+      return { ok: true, conversationId: conv.id, state: leased.state, replies, deduped: true };
+    }
+
+    // Load minimal shipment context for engine (no PII).
+    const shipment = await loadShipmentContext(db, leased);
+    const reasonCode = shipment?.reason_code ?? undefined;
+
+    // Run pure engine.
+    const engineInputState = toAgentState(leased);
+    const engineOut = handleMessage({
+      state: engineInputState,
+      message: input.message,
+      now: input.now,
+      reasonCode,
+      mode: leased.mode === "human" ? "human" : "bot",
+    });
+
+    // If terminal or human-mode no-op, just persist inbound event and keep state.
+    if (engineOut.replies.length === 0 && engineOut.actions.length === 0) {
+      await appendEvent(db, {
+        tenantId: leased.tenant_id,
+        awb: leased.awb,
+        conversationId: leased.id,
+        type: "inbound_noop",
+        detail: { message_id: inbound.row.id, state: engineOut.state.state },
+      });
+      return { ok: true, conversationId: conv.id, state: engineOut.state.state, replies: [] };
+    }
+
+    // Only support at most one TMS action in this minimal turn.
+    const tmsActions = engineOut.actions.filter((a) => a.kind !== "handoff");
+    const action = tmsActions[0] ?? null;
+    if (tmsActions.length > 1) {
+      // Unsafe ambiguity; fail closed.
+      await withTx(db,async (tx) => {
+        await appendEvent(tx, { tenantId: leased.tenant_id, awb: leased.awb, conversationId: leased.id, type: "inbound", detail: { message_id: inbound.row.id } });
+        await appendEvent(tx, { tenantId: leased.tenant_id, awb: leased.awb, conversationId: leased.id, type: "decision", detail: { reason: "multiple_actions" } });
+        await updateConversationState(tx, { conversationId: leased.id, state: "HANDOFF", mode: "bot", handoffReason: "ambiguous_actions", context: engineOut.state.context, attempts: engineOut.state.attempts, lastInboundAt: input.now });
+      });
+      const replies = [safeTerminalErrorReply(engineOut.state.language)];
+      await insertOutboundMessages(db, { conversationId: leased.id, replies, meta: { kind: "handoff" } });
+      return { ok: true, conversationId: leased.id, state: "HANDOFF", replies, handoffReason: "ambiguous_actions" };
+    }
+
+    // Persist inbound+decision+state (+ outbox intent if any) atomically.
+    const planned = await withTx(db,async (tx) => {
+      await appendEvent(tx, {
+        tenantId: leased.tenant_id,
+        awb: leased.awb,
+        conversationId: leased.id,
+        type: "inbound",
+        detail: { message_id: inbound.row.id },
+      });
+
+      await appendEvent(tx, {
+        tenantId: leased.tenant_id,
+        awb: leased.awb,
+        conversationId: leased.id,
+        type: "decision",
+        detail: {
+          state: engineOut.state.state,
+          action: action?.kind ?? null,
+          handoff_reason: engineOut.state.handoffReason ?? null,
+        },
+      });
+
+      let outboxPlan: ActionInsertResult = { kind: "none" };
+      if (action) {
+        outboxPlan = await planAndInsertAction(tx, leased, action);
+        if (outboxPlan.kind === "conflicting_outcome") {
+          await appendEvent(tx, {
+            tenantId: leased.tenant_id,
+            awb: leased.awb,
+            conversationId: leased.id,
+            type: "outbox_conflict",
+            detail: { kind: "outcome" },
+          });
+        } else if (outboxPlan.kind === "inserted" || outboxPlan.kind === "duplicate") {
+          await appendEvent(tx, {
+            tenantId: leased.tenant_id,
+            awb: leased.awb,
+            conversationId: leased.id,
+            type: "outbox_intent",
+            detail: {
+              outbox_id: outboxPlan.outbox.id,
+              action: outboxPlan.outbox.action,
+              inserted: outboxPlan.kind === "inserted",
+            },
+          });
+        }
+      }
+
+      // State persistence: do NOT mark DONE before TMS success when an action exists.
+      let persistedState: ConversationStateName = engineOut.state.state;
+      let handoffReason: string | null = engineOut.state.handoffReason ?? null;
+      if (action) {
+        if (outboxPlan.kind === "conflicting_outcome") {
+          persistedState = "HANDOFF";
+          handoffReason = "conflicting_outcome";
+        } else {
+          // Keep non-DONE until TMS outcome is known. Preserve context for audit.
+          persistedState = "AWAIT_CONFIRM";
+          handoffReason = null;
+        }
+      }
+
+      await updateConversationState(tx, {
+        conversationId: leased.id,
+        state: persistedState,
+        mode: "bot",
+        language: engineOut.state.language,
+        context: engineOut.state.context as unknown as Record<string, unknown>,
+        attempts: engineOut.state.attempts,
+        handoffReason,
+        lastInboundAt: input.now,
+        resolvedAt: persistedState === "DONE" ? input.now : null,
+      });
+
+      return { outboxPlan, persistedState, handoffReason };
+    });
+
+    // No action: save engine replies and return.
+    if (!action) {
+      await insertOutboundMessages(db, { conversationId: leased.id, replies: engineOut.replies, meta: { kind: "engine" } });
+      return {
+        ok: true,
+        conversationId: leased.id,
+        state: planned.persistedState,
+        replies: engineOut.replies,
+        handoffReason: planned.handoffReason ?? undefined,
+      };
+    }
+
+    // Conflicting outcome: no TMS call.
+    if (planned.outboxPlan.kind === "conflicting_outcome") {
+      const replies = [safeTerminalErrorReply(engineOut.state.language)];
+      await withTx(db,async (tx) => {
+        await insertOutboundMessages(tx, { conversationId: leased.id, replies, meta: { kind: "conflicting_outcome" } });
+        await updateConversationState(tx, { conversationId: leased.id, state: "HANDOFF", handoffReason: "conflicting_outcome", lastInboundAt: input.now });
+      });
+      return { ok: true, conversationId: leased.id, state: "HANDOFF", replies, handoffReason: "conflicting_outcome" };
+    }
+
+    // Execute TMS after tx commit. Only execute when we actually inserted the intent row (or it already exists).
+    if (planned.outboxPlan.kind !== "inserted" && planned.outboxPlan.kind !== "duplicate") {
+      const replies = [safeTerminalErrorReply(engineOut.state.language)];
+      await insertOutboundMessages(db, { conversationId: leased.id, replies, meta: { kind: "handoff" } });
+      await updateConversationState(db, { conversationId: leased.id, state: "HANDOFF", handoffReason: "outbox_missing" });
+      return { ok: true, conversationId: leased.id, state: "HANDOFF", replies, handoffReason: "outbox_missing" };
+    }
+
+    const outboxRow = planned.outboxPlan.outbox;
+    // If duplicate intent already completed, don't re-call TMS; return safe success.
+    if (planned.outboxPlan.kind === "duplicate" && outboxRow.status === "done") {
+      const replies = engineOut.replies.length > 0 ? engineOut.replies : [t(engineOut.state.language, "handoff")];
+      const successState: ConversationStateName = engineOut.state.state === "OPTED_OUT" ? "OPTED_OUT" : "DONE";
+      await updateConversationState(db, { conversationId: leased.id, state: successState, mode: "bot", handoffReason: null, resolvedAt: input.now, lastInboundAt: input.now });
+      await insertOutboundMessages(db, { conversationId: leased.id, replies, meta: { kind: "tms_already_done", outbox_id: outboxRow.id } });
+      return { ok: true, conversationId: leased.id, state: successState, replies };
+    }
+    if (planned.outboxPlan.kind === "duplicate" && outboxRow.status === "failed") {
+      const replies = [safeTerminalErrorReply(engineOut.state.language)];
+      await updateConversationState(db, { conversationId: leased.id, state: "HANDOFF", mode: "bot", handoffReason: "tms_terminal_error", lastInboundAt: input.now });
+      await insertOutboundMessages(db, { conversationId: leased.id, replies, meta: { kind: "tms_already_failed", outbox_id: outboxRow.id } });
+      return { ok: true, conversationId: leased.id, state: "HANDOFF", replies, handoffReason: "tms_terminal_error" };
+    }
+    const exec = input.tmsClient
+      ? await executeOutboxRow(input.tmsClient, outboxRow)
+      : ({ ok: false, disposition: "retryable_unknown", reason: "tms_client_unavailable" } as const);
+
+    if (exec.ok) {
+      const replies = engineOut.replies.length > 0 ? engineOut.replies : [t(engineOut.state.language, "handoff")];
+      const successState: ConversationStateName =
+        engineOut.state.state === "OPTED_OUT" ? "OPTED_OUT" : "DONE";
+      await withTx(db,async (tx) => {
+        await appendEvent(tx, { tenantId: leased.tenant_id, awb: leased.awb, conversationId: leased.id, type: "tms_write_ok", detail: { outbox_id: outboxRow.id, action: outboxRow.action } });
+        await updateConversationState(tx, { conversationId: leased.id, state: successState, mode: "bot", context: engineOut.state.context as unknown as Record<string, unknown>, attempts: engineOut.state.attempts, handoffReason: null, resolvedAt: input.now, lastInboundAt: input.now });
+        await insertOutboundMessages(tx, { conversationId: leased.id, replies, meta: { kind: "tms_success", outbox_id: outboxRow.id } });
+      });
+      await markOutboxDone(db, { id: outboxRow.id });
+      return { ok: true, conversationId: leased.id, state: successState, replies };
+    }
+
+    // Failure handling.
+    if (exec.disposition === "terminal_error") {
+      await markOutboxFailedTerminal(db, { id: outboxRow.id, error: exec.reason });
+      const replies = [safeTerminalErrorReply(engineOut.state.language)];
+      await withTx(db,async (tx) => {
+        await appendEvent(tx, { tenantId: leased.tenant_id, awb: leased.awb, conversationId: leased.id, type: "tms_write_terminal_error", detail: { outbox_id: outboxRow.id, reason: exec.reason } });
+        await updateConversationState(tx, { conversationId: leased.id, state: "HANDOFF", mode: "bot", handoffReason: "tms_terminal_error", lastInboundAt: input.now });
+        await insertOutboundMessages(tx, { conversationId: leased.id, replies, meta: { kind: "tms_terminal_error", outbox_id: outboxRow.id } });
+      });
+      return { ok: true, conversationId: leased.id, state: "HANDOFF", replies, handoffReason: "tms_terminal_error" };
+    }
+
+    // retryable_unknown / retryable_error: keep outbox pending for retry, but do NOT claim success.
+    const nextRetryAt = nextOutboxRetryAt(Math.max(1, outboxRow.tries), input.now);
+    await markOutboxRetry(db, { id: outboxRow.id, error: exec.reason, nextRetryAt });
+    const replies = [safeTeamConfirmReply(engineOut.state.language)];
+    await withTx(db,async (tx) => {
+      await appendEvent(tx, { tenantId: leased.tenant_id, awb: leased.awb, conversationId: leased.id, type: "tms_write_pending", detail: { outbox_id: outboxRow.id, reason: exec.reason, disposition: exec.disposition } });
+      await updateConversationState(tx, { conversationId: leased.id, state: "HANDOFF", mode: "bot", handoffReason: "tms_pending", lastInboundAt: input.now });
+      await insertOutboundMessages(tx, { conversationId: leased.id, replies, meta: { kind: "tms_pending", outbox_id: outboxRow.id } });
+    });
+    return { ok: true, conversationId: leased.id, state: "HANDOFF", replies, handoffReason: "tms_pending" };
+  } finally {
+    await releaseConversationLease(db, { conversationId: conv.id }).catch(() => {
+      // lease will expire; do not throw masking original result
+    });
+  }
+}
+
+export type ProcessOutboxBatchResult = {
+  claimed: number;
+  done: number;
+  retryScheduled: number;
+  failed: number;
+};
+
+async function loadConversationLang(db: Pick<Pool, "query">, conversationId: string | null): Promise<Language> {
+  if (!conversationId) return "en";
+  const res = await db.query<{ language: string | null }>(`select language from conversations where id = $1 limit 1`, [conversationId]);
+  return asLanguage(res.rows[0]?.language ?? "en");
+}
+
+async function finalizeOutboxConversation(
+  db: Db,
+  row: OutboxRow,
+  input: { state: ConversationStateName; handoffReason?: string | null; reply: string; eventType: string; eventDetail?: Record<string, unknown>; now: Date },
+): Promise<void> {
+  if (!row.conversation_id) return;
+  await withTx(db,async (tx) => {
+    await appendEvent(tx, {
+      tenantId: row.tenant_id,
+      awb: row.awb,
+      conversationId: row.conversation_id,
+      type: input.eventType,
+      detail: { outbox_id: row.id, action: row.action, ...(input.eventDetail ?? {}) },
+    });
+    await updateConversationState(tx, {
+      conversationId: row.conversation_id!,
+      state: input.state,
+      handoffReason: input.handoffReason ?? null,
+      resolvedAt: input.state === "DONE" || input.state === "OPTED_OUT" ? input.now : null,
+    });
+    await insertOutboundMessages(tx, { conversationId: row.conversation_id!, replies: [input.reply], meta: { kind: input.eventType, outbox_id: row.id } });
+  });
+}
+
+export async function processOutboxBatch(input: {
+  limit: number;
+  now: Date;
+  db?: Db;
+  tmsClient: TmsClient;
+}): Promise<ProcessOutboxBatchResult> {
+  const db = input.db ?? getPool();
+  const claimed = await claimOutboxBatch(db, { limit: input.limit, now: input.now });
+  let done = 0;
+  let retryScheduled = 0;
+  let failed = 0;
+
+  for (const row of claimed) {
+    const exec = await executeOutboxRow(input.tmsClient, row);
+    if (exec.ok) {
+      await markOutboxDone(db, { id: row.id, claimToken: row.claim_token });
+      // Best-effort: reconcile conversation if inline path crashed after tx commit.
+      const successState: ConversationStateName = row.action === "opt_out" ? "OPTED_OUT" : "DONE";
+      const lang = await loadConversationLang(db, row.conversation_id);
+      // Use safe generic confirmation (we don't have full context); better than lying.
+      const safeReply = row.action === "opt_out" ? safeOptOutReply(lang) : safeTeamConfirmReply(lang);
+      await finalizeOutboxConversation(db, row, {
+        state: successState,
+        handoffReason: null,
+        reply: safeReply,
+        eventType: "tms_write_ok_batch",
+        now: input.now,
+      }).catch(() => {
+        /* best effort; outbox is source of truth */
+      });
+      done += 1;
+      continue;
+    }
+    if (exec.disposition === "terminal_error") {
+      await markOutboxFailedTerminal(db, { id: row.id, claimToken: row.claim_token, error: exec.reason });
+      const lang = await loadConversationLang(db, row.conversation_id);
+      await finalizeOutboxConversation(db, row, {
+        state: "HANDOFF",
+        handoffReason: "tms_terminal_error",
+        reply: safeTerminalErrorReply(lang),
+        eventType: "tms_write_terminal_error_batch",
+        eventDetail: { reason: exec.reason },
+        now: input.now,
+      }).catch(() => {/* best effort */});
+      failed += 1;
+      continue;
+    }
+    // retryable_unknown or retryable_error
+    const nextRetryAt = nextOutboxRetryAt(row.tries, input.now);
+    await markOutboxRetry(db, { id: row.id, claimToken: row.claim_token, error: exec.reason, nextRetryAt });
+    retryScheduled += 1;
+  }
+
+  return { claimed: claimed.length, done, retryScheduled, failed };
+}

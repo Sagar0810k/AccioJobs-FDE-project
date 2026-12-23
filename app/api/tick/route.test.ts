@@ -1,11 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+﻿import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const getEnv = vi.fn();
 vi.mock("@/lib/env", () => ({ getEnv: () => getEnv() }));
 
-const runSyncRuntime = vi.fn();
-vi.mock("@/lib/service/sync-runtime", () => ({
-  runSyncRuntime: (...args: unknown[]) => runSyncRuntime(...args),
+const runTick = vi.fn();
+vi.mock("@/lib/service/tick", () => ({
+  runTick: (...args: unknown[]) => runTick(...args),
 }));
 
 import { POST } from "./route";
@@ -13,14 +13,14 @@ import { POST } from "./route";
 describe("POST /api/tick", () => {
   beforeEach(() => {
     getEnv.mockReset();
-    runSyncRuntime.mockReset();
+    runTick.mockReset();
   });
 
   it("returns 401 when cron secret missing or unauthorized", async () => {
     getEnv.mockReturnValue({ CRON_SECRET: "secret" });
     const res = await POST(new Request("http://localhost/api/tick", { method: "POST" }));
     expect(res.status).toBe(401);
-    expect(runSyncRuntime).not.toHaveBeenCalled();
+    expect(runTick).not.toHaveBeenCalled();
   });
 
   it("returns 401 for wrong secret", async () => {
@@ -32,7 +32,7 @@ describe("POST /api/tick", () => {
       }),
     );
     expect(res.status).toBe(401);
-    expect(runSyncRuntime).not.toHaveBeenCalled();
+    expect(runTick).not.toHaveBeenCalled();
   });
 
   it("does not accept query secret", async () => {
@@ -41,12 +41,15 @@ describe("POST /api/tick", () => {
       new Request("http://localhost/api/tick?secret=secret", { method: "POST" }),
     );
     expect(res.status).toBe(401);
-    expect(runSyncRuntime).not.toHaveBeenCalled();
+    expect(runTick).not.toHaveBeenCalled();
   });
 
-  it("runs bounded sync when authorized by bearer token and returns counts only", async () => {
+  it("runs bounded sync+outbox when authorized by bearer token and returns counts only", async () => {
     getEnv.mockReturnValue({ CRON_SECRET: "secret" });
-    runSyncRuntime.mockResolvedValue({ pagesProcessed: 2, upserted: 5, nextPage: null });
+    runTick.mockResolvedValue({
+      sync: { pagesProcessed: 2, upserted: 5, nextPage: null },
+      outbox: { claimed: 3, done: 2, retryScheduled: 1, failed: 0 },
+    });
 
     const res = await POST(
       new Request("http://localhost/api/tick", {
@@ -57,13 +60,20 @@ describe("POST /api/tick", () => {
     const body = await res.json();
 
     expect(res.status).toBe(200);
-    expect(runSyncRuntime).toHaveBeenCalledWith({ perPage: 50, maxPages: 2 });
-    expect(body).toEqual({ ok: true, pagesProcessed: 2, upserted: 5, nextPage: null });
+    expect(runTick).toHaveBeenCalledWith({ perPage: 50, maxPages: 2, outboxLimit: 25 });
+    expect(body).toEqual({
+      ok: true,
+      sync: { pagesProcessed: 2, upserted: 5, nextPage: null },
+      outbox: { claimed: 3, done: 2, retryScheduled: 1, failed: 0 },
+    });
   });
 
-  it("runs bounded sync when authorized by x-cron-secret header", async () => {
+  it("runs bounded sync+outbox when authorized by x-cron-secret header", async () => {
     getEnv.mockReturnValue({ CRON_SECRET: "secret" });
-    runSyncRuntime.mockResolvedValue({ pagesProcessed: 1, upserted: 0, nextPage: 1 });
+    runTick.mockResolvedValue({
+      sync: { pagesProcessed: 1, upserted: 0, nextPage: 1 },
+      outbox: { claimed: 0, done: 0, retryScheduled: 0, failed: 0 },
+    });
 
     const res = await POST(
       new Request("http://localhost/api/tick", {
@@ -73,6 +83,21 @@ describe("POST /api/tick", () => {
     );
 
     expect(res.status).toBe(200);
-    expect(runSyncRuntime).toHaveBeenCalledWith({ perPage: 50, maxPages: 2 });
+    expect(runTick).toHaveBeenCalledWith({ perPage: 50, maxPages: 2, outboxLimit: 25 });
+  });
+
+  it("returns 500 generic error on failure", async () => {
+    getEnv.mockReturnValue({ CRON_SECRET: "secret" });
+    runTick.mockRejectedValue(new Error("boom secret"));
+
+    const res = await POST(
+      new Request("http://localhost/api/tick", {
+        method: "POST",
+        headers: { authorization: "Bearer secret" },
+      }),
+    );
+    const body = await res.json();
+    expect(res.status).toBe(500);
+    expect(body).toEqual({ ok: false, error: "tick_failed" });
   });
 });

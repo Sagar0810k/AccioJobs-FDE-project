@@ -174,3 +174,23 @@ Check with:
 pm run typecheck && npm run lint && npm test
 Not done: No orchestrator turn handler, no outbox worker execution against TMS, no tick wiring for outbox drain, no LLM, no UI/eval routes.
 Questions: Confirm address payload blocked when city missing vs sent as-is; confirm terminal-failure policy.
+
+## [layer 5 slices 5-8] backend -> main
+Changed:
+- Added lib/service/tms-executor.ts (outbox->TMS call, same idempotency key; timeout/abort/network=retryable_unknown, 429/5xx=retryable_error, 4xx=terminal).
+- Added lib/service/orchestrator.ts (lease, client_id dedupe/replay, pure engine decision, tx save inbound/decision/state+outbox intent before TMS call, execute after commit, success/done, unknown/error pending+safe reply+HANDOFF tms_pending, terminal failed+HANDOFF, same-ndr-kind conflict => no call/HANDOFF conflicting_outcome). Exported processOutboxBatch().
+- Added lib/service/tick.ts (sync + outbox drain counts). Wired /api/tick to unTick().
+- Added/updated tests (executor unit, tick route, orchestrator DB-gated).
+- Bugfix: savepoint around outbox insert to prevent PG transaction-abort on unique conflict.
+
+Check with:
+- 
+pm run typecheck && npm run lint && npm test
+- DB-gated: 
+px vitest run lib/service/orchestrator.db.test.ts lib/service/outbox.db.test.ts lib/service/conversation-repo.db.test.ts --testTimeout=30000 (pass with env/migrations)
+
+Not done:
+- No inbound message HTTP route wiring, no eval routes (Layer 6), no LLM (Layer 7), no reminder worker logic (Layer 8), no UI (9/10), no cron scheduler config.
+
+Questions:
+- Confirm batch success reply should be generic safe confirm (current) vs reconstructed from action.
