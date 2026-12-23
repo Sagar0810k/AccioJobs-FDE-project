@@ -93,9 +93,14 @@ function normalize(item: NdrListItem, tenantId: string): ShipmentUpsert | null {
   };
 }
 
+function clampInt(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min;
+  return Math.min(max, Math.max(min, Math.trunc(value)));
+}
+
 export async function syncNdrs(deps: SyncDeps) {
-  const perPage = deps.perPage ?? 50;
-  const maxPages = deps.maxPages ?? 2;
+  const perPage = clampInt(deps.perPage ?? 50, 1, 100);
+  const maxPages = clampInt(deps.maxPages ?? 2, 1, 10);
   const status = deps.status ?? "open";
 
   let page = Math.max(1, await deps.getCursor(deps.tenantId));
@@ -121,8 +126,9 @@ export async function syncNdrs(deps: SyncDeps) {
       // continue to next page in this tick if allowed
       continue;
     }
-    // No next page; keep cursor at current page (or move past if empty? keep stable)
-    await deps.setCursor(deps.tenantId, page);
+    // No next page: reset cursor to 1 for a safe idempotent rescan.
+    page = 1;
+    await deps.setCursor(deps.tenantId, 1);
     break;
   }
 

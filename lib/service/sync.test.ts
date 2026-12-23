@@ -48,11 +48,64 @@ describe("syncNdrs", () => {
     const second = await syncNdrs(deps);
 
     expect(first.upserted).toBe(1);
-    expect(second.upserted).toBe(0); // no items on page 2
+    // No next page resets cursor to 1, so second run rescans from page 1 (idempotent upserts).
+    expect(second.upserted).toBe(1);
     expect(store.size).toBe(1);
     expect(store.get("t1:A1")).toMatchObject({ ndrId: "N1", awb: "A1", reasonCode: "CUSTOMER_NOT_REACHABLE" });
-    // Upsert called once per item seen; second run processes empty page 2 only.
-    expect(upsertShipment).toHaveBeenCalledTimes(1);
-    expect(cursor).toBe(2);
+    // Both runs rescan page 1 because cursor resets to 1 after no next page.
+    expect(upsertShipment).toHaveBeenCalledTimes(2);
+    expect(cursor).toBe(1);
+  });
+
+  it("resets cursor to 1 when there is no next page (single-page rescan safe)", async () => {
+    const listNdrs = vi.fn(async () => ({ items: [{ awb: "A2", ndr_id: "N2" }], next_page: null }));
+    const upsertShipment = vi.fn(async () => {});
+    let cursor = 7;
+    const getCursor = vi.fn(async () => cursor);
+    const setCursor = vi.fn(async (_tenant: string, next: number) => {
+      cursor = next;
+    });
+
+    const result = await syncNdrs({
+      tenantId: "t1",
+      listNdrs,
+      upsertShipment,
+      getCursor,
+      setCursor,
+      perPage: 50,
+      maxPages: 2,
+    });
+
+    expect(result.upserted).toBe(1);
+    expect(result.nextPage).toBeNull();
+    expect(cursor).toBe(1);
+  });
+
+  it("keeps advancing cursor when next page exists and caps perPage/maxPages defensively", async () => {
+    const listNdrs = vi.fn(async ({ page, perPage }: { page: number; perPage: number }) => {
+      return { items: [{ awb: `A${page}`, ndr_id: `N${page}` }], next_page: page + 1, seenPerPage: perPage };
+    });
+    const upsertShipment = vi.fn(async () => {});
+    let cursor = 1;
+    const getCursor = vi.fn(async () => cursor);
+    const setCursor = vi.fn(async (_tenant: string, next: number) => {
+      cursor = next;
+    });
+
+    const result = await syncNdrs({
+      tenantId: "t1",
+      listNdrs: listNdrs as unknown as (p: { status?: "open" | "closed"; page: number; perPage: number }) => Promise<NdrListResponse>,
+      upsertShipment,
+      getCursor,
+      setCursor,
+      perPage: 999,
+      maxPages: 99,
+    });
+
+    // defensive caps: perPage <= 100, maxPages <= 10
+    expect(listNdrs.mock.calls[0]?.[0].perPage).toBe(100);
+    expect(result.pagesProcessed).toBe(10);
+    expect(listNdrs).toHaveBeenCalledTimes(10);
+    expect(cursor).toBe(11);
   });
 });

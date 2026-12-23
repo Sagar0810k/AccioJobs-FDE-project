@@ -144,3 +144,26 @@ Not done:
 Questions:
 - Should reattempt be gated at flow start (not only confirm/emit)?
 - Confirm slot cutoffs (12/17/20 IST).
+
+## [layer 3] backend -> main/reviewer
+Changed:
+- lib/service/sync.ts: added defensive caps (perPage 1..100, maxPages 1..10). On no-next-page, cursor resets to 1 for safe idempotent rescan (bounded by maxPages). Added/updated tests in lib/service/sync.test.ts.
+- lib/service/sync-db.ts: added ensureTenant(tenantId) (fail-closed via encryptJson; stores non-secret marker {source:"env",kind:"tms_api_key_hash_ref"}; never stores raw TMS key; idempotent insert). Added tests in lib/service/sync-db.test.ts.
+- lib/service/sync-runtime.ts (server-only wiring): computes tenant id as sha256(TMS_API_KEY), ensures tenant, creates TMS client with DB rate limiter, runs bounded sync via syncNdrs (defaults perPage 50, maxPages 2). Returns counts only (no PII/secrets). Test: lib/service/sync-runtime.test.ts.
+- pp/api/tick/route.ts: POST-only, auth via Authorization: Bearer <CRON_SECRET> or x-cron-secret only (query secret rejected). Calls runtime bounded (50,2), returns counts only; generic error on failure. Test: pp/api/tick/route.test.ts.
+- pp/api/webhooks/tms/route.ts: prefers header auth (x-cron-secret / bearer), accepts legacy ?secret= only as fallback; no URL/body logging; ignores body and triggers bounded sync (50,1) after auth; unauth => 401 no mutation. Test: pp/api/webhooks/tms/route.test.ts.
+- Migration: lib/db/migrations/003_sync_runtime.sql + copy supabase/migrations/20251223000300_sync_runtime.sql (additive indexes for outbox/messages/events).
+
+Check with:
+- 
+pm run typecheck && npm run lint && npm test
+- Manual: POST /api/tick with Authorization: Bearer  (or x-cron-secret) => JSON counts; query secret rejected. POST /api/webhooks/tms with header secret triggers sync (maxPages 1); forged request 401.
+
+Not done:
+- No tick scheduling/cron wiring (Vercel cron/external scheduler still needed); no webhook registration.
+- No orchestrator/outbox worker/LLM/UI; no tenant config beyond env TMS_API_KEY hash.
+- sync_state/supabase migration parity for existing 002 not added (only 003 copied as requested); no migration applied in this environment.
+- Runtime uses env single-tenant key only (explicit tenant/env selection for multi-tenant later).
+
+Questions:
+- Confirm cursor-reset-to-1 on no-next-page is preferred over "stay on last page" for this TMS pagination behavior (chose reset for safe idempotent rescan).

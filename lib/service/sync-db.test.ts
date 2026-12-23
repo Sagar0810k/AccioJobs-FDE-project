@@ -12,7 +12,7 @@ vi.mock("@/lib/security", () => ({
   encryptJson: (v: unknown) => encryptJson(v),
 }));
 
-import { upsertShipment } from "./sync-db";
+import { ensureTenant, upsertShipment } from "./sync-db";
 
 const baseRow = {
   tenantId: "t1",
@@ -114,3 +114,37 @@ describe("upsertShipment (PII fail-closed)", () => {
   });
 });
 
+
+describe("ensureTenant (fail-closed, no raw key)", () => {
+  beforeEach(() => {
+    query.mockClear();
+    encryptJson.mockReset();
+  });
+
+  it("throws when encryption unavailable and does not write tenant", async () => {
+    encryptJson.mockImplementation(() => {
+      throw new Error("ENCRYPTION_KEY is missing or invalid");
+    });
+
+    await expect(ensureTenant("tenant-hash")).rejects.toThrow(/ENCRYPTION_KEY/);
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("stores non-secret encrypted marker and never raw key", async () => {
+    encryptJson.mockReturnValue("encrypted-marker");
+
+    await ensureTenant("tenant-hash-123");
+
+    expect(encryptJson).toHaveBeenCalledTimes(1);
+    const encArg = encryptJson.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(encArg).toMatchObject({ source: "env" });
+    expect(JSON.stringify(encArg)).not.toContain("raw");
+    expect(query).toHaveBeenCalledTimes(1);
+    const sql = String((query.mock.calls[0] as unknown[])[0]);
+    const params = (query.mock.calls[0] as unknown[])[1] as unknown[];
+    expect(sql.toLowerCase()).toContain("insert into tenants");
+    expect(sql.toLowerCase()).toContain("on conflict");
+    expect(params).toEqual(["tenant-hash-123", "encrypted-marker"]);
+    expect(params).not.toContain("TMS_API_KEY");
+  });
+});

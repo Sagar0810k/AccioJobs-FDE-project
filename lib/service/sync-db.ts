@@ -2,6 +2,18 @@
 import { encryptJson, hmacSha256 } from "@/lib/security";
 import type { ShipmentUpsert } from "./sync";
 
+export async function ensureTenant(tenantId: string): Promise<void> {
+  const pool = getPool();
+  // Fail-closed: encryption must be available. Store a non-secret marker, never raw key.
+  const keyEncrypted = encryptJson({ source: "env", kind: "tms_api_key_hash_ref" });
+  await pool.query(
+    `insert into tenants (id, key_encrypted)
+     values ($1, $2)
+     on conflict (id) do nothing`,
+    [tenantId, keyEncrypted],
+  );
+}
+
 export async function getSyncCursor(tenantId: string): Promise<number> {
   const pool = getPool();
   const res = await pool.query<{ ndr_page: number }>(
