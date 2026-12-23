@@ -1,4 +1,4 @@
-import { z } from "zod";
+﻿import { z } from "zod";
 
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1).optional(),
@@ -7,7 +7,7 @@ const envSchema = z.object({
   LLM_BASE_URL: z.string().url().optional(),
   LLM_API_KEY: z.string().min(1).optional(),
   LLM_MODEL: z.string().min(1).optional(),
-  ENCRYPTION_KEY: z.string().min(1).optional(),
+  ENCRYPTION_KEY: z.string().min(1),
   ENABLE_EVAL_HOOKS: z.enum(["true", "false"]).default("false"),
   CRON_SECRET: z.string().min(1).optional(),
   OPS_PASSWORD: z.string().min(1).optional(),
@@ -16,6 +16,10 @@ const envSchema = z.object({
 export type Env = z.infer<typeof envSchema>;
 
 let cached: Env | null = null;
+
+export function resetEnvCacheForTests() {
+  cached = null;
+}
 
 export function getEnv(): Env {
   if (cached) return cached;

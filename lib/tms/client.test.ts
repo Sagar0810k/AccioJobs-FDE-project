@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+﻿import { afterEach, describe, expect, it, vi } from "vitest";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createTmsClient } from "./client";
@@ -279,4 +279,72 @@ describe("createTmsClient", () => {
       await fake.close();
     }
   });
+
+  it("uses a hashed tenant id for rate limiting by default (never raw API key)", async () => {
+    const fake = await startFakeTms((req, res) => {
+      if (req.url === "/v1/pincodes/560001") {
+        res.statusCode = 200;
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify({ pincode: "560001", serviceable: true }));
+        return;
+      }
+      res.statusCode = 404;
+      res.end();
+    });
+
+    const take = vi.fn(async () => 0);
+    const client = createTmsClient({
+      baseUrl: fake.url,
+      apiKey: "super-secret-api-key",
+      limiter: { take },
+      sleep: async () => {},
+      random: () => 0,
+    });
+
+    try {
+      await client.checkPincode("560001");
+      expect(take).toHaveBeenCalledTimes(1);
+      const usedKey = take.mock.calls[0]?.[0] as string;
+      expect(usedKey).toBeTruthy();
+      expect(usedKey).not.toBe("super-secret-api-key");
+      expect(usedKey).toMatch(/^[a-f0-9]{64}$/);
+      // Deterministic sha256 of the api key.
+      const { createHash } = await import("node:crypto");
+      expect(usedKey).toBe(createHash("sha256").update("super-secret-api-key").digest("hex"));
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it("prefers explicit tenantId/tenantKey over derived hash", async () => {
+    const fake = await startFakeTms((req, res) => {
+      if (req.url === "/v1/pincodes/560002") {
+        res.statusCode = 200;
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify({ pincode: "560002", serviceable: true }));
+        return;
+      }
+      res.statusCode = 404;
+      res.end();
+    });
+
+    const take = vi.fn(async () => 0);
+    const client = createTmsClient({
+      baseUrl: fake.url,
+      apiKey: "super-secret-api-key",
+      tenantId: "tenant-123",
+      limiter: { take },
+      sleep: async () => {},
+      random: () => 0,
+    });
+
+    try {
+      await client.checkPincode("560002");
+      expect(take).toHaveBeenCalledWith("tenant-123");
+    } finally {
+      await fake.close();
+    }
+  });
 });
+
+

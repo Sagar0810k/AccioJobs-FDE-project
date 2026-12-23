@@ -1,3 +1,4 @@
+﻿import { createHash } from "node:crypto";
 import type {
   AddressBody,
   ListNdrsParams,
@@ -58,13 +59,18 @@ async function readResponseBody(res: Response): Promise<unknown> {
   }
 }
 
+function tenantIdFromApiKey(apiKey: string): string {
+  return createHash("sha256").update(apiKey).digest("hex");
+}
+
 export function createTmsClient(options: TmsClientOptions) {
   const fetchFn = options.fetch ?? fetch;
   const sleep = options.sleep ?? sleepDefault;
   const random = options.random ?? Math.random;
   const timeoutMs = options.timeoutMs ?? 8000;
   const maxRetries = options.maxRetries ?? 4; // 5 tries total
-  const tenantKey = options.tenantKey ?? options.apiKey;
+  const tenantKey =
+    options.tenantId ?? options.tenantKey ?? tenantIdFromApiKey(options.apiKey);
 
   async function request<T>(req: RequestOptions): Promise<T> {
     let lastError: unknown;

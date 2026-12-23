@@ -1,8 +1,11 @@
-import crypto from "node:crypto";
+﻿import crypto from "node:crypto";
 
-function getKey(): Buffer | null {
+const KEY_ERROR =
+  "ENCRYPTION_KEY is missing or invalid (expected 32-byte key as base64, hex, or raw utf8)";
+
+function getKey(): Buffer {
   const raw = process.env.ENCRYPTION_KEY;
-  if (!raw) return null;
+  if (!raw) throw new Error(KEY_ERROR);
   // Support base64 (preferred) or hex.
   try {
     const b64 = Buffer.from(raw, "base64");
@@ -18,18 +21,16 @@ function getKey(): Buffer | null {
   }
   const utf8 = Buffer.from(raw, "utf8");
   if (utf8.length === 32) return utf8;
-  return null;
+  throw new Error(KEY_ERROR);
 }
 
-export function hmacSha256(value: string): string | null {
+export function hmacSha256(value: string): string {
   const key = getKey();
-  if (!key) return null;
   return crypto.createHmac("sha256", key).update(value).digest("hex");
 }
 
-export function encryptJson(value: unknown): string | null {
+export function encryptJson(value: unknown): string {
   const key = getKey();
-  if (!key) return null;
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
   const plaintext = Buffer.from(JSON.stringify(value), "utf8");

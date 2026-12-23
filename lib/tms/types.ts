@@ -1,4 +1,4 @@
-export type NdrStatus = "open" | "closed";
+﻿export type NdrStatus = "open" | "closed";
 
 export type ReattemptSlot = "morning" | "afternoon" | "evening";
 
@@ -15,7 +15,10 @@ export type TmsClientOptions = {
   sleep?: (ms: number) => Promise<void>;
   random?: () => number; // 0..1
   limiter?: TmsRateLimiter;
-  tenantKey?: string; // defaults to apiKey
+  /** Explicit tenant id for rate limiting. Preferred over deriving from apiKey. */
+  tenantId?: string;
+  /** Alias for tenantId. If unset, a sha256 hash of apiKey is used (never the raw key). */
+  tenantKey?: string;
 };
 
 export type ListNdrsParams = {

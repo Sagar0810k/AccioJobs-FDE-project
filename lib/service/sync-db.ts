@@ -1,4 +1,4 @@
-import { getPool } from "@/lib/db";
+﻿import { getPool } from "@/lib/db";
 import { encryptJson, hmacSha256 } from "@/lib/security";
 import type { ShipmentUpsert } from "./sync";
 
@@ -26,8 +26,9 @@ export async function setSyncCursor(tenantId: string, page: number): Promise<voi
 
 export async function upsertShipment(row: ShipmentUpsert): Promise<void> {
   const pool = getPool();
+  const hasPii = Boolean(row.phone || row.customerName || row.addressLine1);
   const phoneHash = row.phone ? hmacSha256(row.phone) : null;
-  const customerEncrypted = row.customerName || row.phone || row.addressLine1
+  const customerEncrypted = hasPii
     ? encryptJson({
         name: row.customerName,
         phone: row.phone,
@@ -35,6 +36,14 @@ export async function upsertShipment(row: ShipmentUpsert): Promise<void> {
         preferredLanguage: row.preferredLanguage,
       })
     : null;
+
+  // Fail closed: never persist PII fields as null when PII was provided.
+  if (row.phone && !phoneHash) {
+    throw new Error("Cannot upsert shipment: PII hash unavailable");
+  }
+  if (hasPii && !customerEncrypted) {
+    throw new Error("Cannot upsert shipment: PII encryption unavailable");
+  }
 
   await pool.query(
     `insert into shipments (
