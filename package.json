@@ -2,6 +2,26 @@
   "name": "dellivery-ndr-rescue",
   "version": "0.1.0",
   "private": true,
+  "description": "Dellivery NDR Rescue: rules-first multilingual chat agent to rescue failed deliveries with safe TMS write-back, ops console, and idempotent workflows.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Sagar0810k/AccioJobs-FDE-project.git"
+  },
+  "homepage": "https://acciojobs-fde-project.vercel.app/",
+  "bugs": {
+    "url": "https://github.com/Sagar0810k/AccioJobs-FDE-project/issues"
+  },
+  "keywords": [
+    "ndr",
+    "delivery",
+    "logistics",
+    "tms",
+    "nextjs",
+    "supabase",
+    "chatbot",
+    "ops-console",
+    "idempotency"
+  ],
   "scripts": {
     "dev": "next dev",
     "build": "next build",
