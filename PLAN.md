@@ -74,6 +74,8 @@ Before starting any step/layer/task, load and use the relevant skill(s) to impro
 
 **Rule:** At the start of each work step, pick relevant skills from this list first (and invoke them), then proceed with implementation/review/testing. Record meaningful skill usage in the AI usage log.
 
+**Quality rule (every layer/step):** test and check for real bugs that can break code; hard-check edge cases/failure modes; prioritize scalability and maintainability; maximize safe utilization of each layer (no dead code/unused paths, clear boundaries, idempotent/retry-safe behavior) before moving on.
+
 ---
 
 ## 1. Principles (copy into AGENTS.md)

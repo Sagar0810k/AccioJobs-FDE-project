@@ -40,6 +40,7 @@ Read `PLAN.md` fully before building. This file holds the working principles (fr
 25. Read every diff.
 26. If you can't explain it, don't commit it.
 27. Keep an AI usage log as you go.
+28. Every layer/step: test and check for real bugs that can break code; hard-check edge cases/failure modes; prioritize scalability and maintainability; maximize safe utilization of each layer before moving on.
 
 ## Definition of done for any task
 Tests pass, build passes, checked on the deployed URL, no PII in logs, handoff note written, committed.
