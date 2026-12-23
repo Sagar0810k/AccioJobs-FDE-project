@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { syncNdrs } from "./sync";
+import { syncNdrs, type NdrListResponse, type ShipmentUpsert } from "./sync";
 
 describe("syncNdrs", () => {
   it("upserts NDR shipments and is idempotent when run twice", async () => {
-    const pages = new Map<number, any>([
+    const pages = new Map<number, NdrListResponse>([
       [
         1,
         {
@@ -28,13 +28,17 @@ describe("syncNdrs", () => {
     ]);
 
     const listNdrs = vi.fn(async ({ page }: { page: number }) => pages.get(page) ?? { items: [], next_page: null });
-    const store = new Map<string, any>();
-    const upsertShipment = vi.fn(async (row: any) => {
+    const store = new Map<string, ShipmentUpsert>();
+    const upsertShipment = vi.fn(async (row: ShipmentUpsert) => {
       store.set(`${row.tenantId}:${row.awb}`, row);
     });
     let cursor = 1;
-    const getCursor = vi.fn(async (_tenantId: string) => cursor);
-    const setCursor = vi.fn(async (_tenantId: string, next: number) => {
+    const getCursor = vi.fn(async (tenantId: string) => {
+      void tenantId;
+      return cursor;
+    });
+    const setCursor = vi.fn(async (tenantId: string, next: number) => {
+      void tenantId;
       cursor = next;
     });
 
