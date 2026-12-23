@@ -44,6 +44,26 @@ export type AgentAction =
   | { kind: "rto"; reason: string }
   | { kind: "handoff"; reason: string };
 
+export type OutboxMapping = { kind: "outcome" | "opt_out"; action: "reattempt" | "address" | "prepaid" | "rto" | "opt_out" };
+
+/** Maps an agent action to outbox (kind, action) for Layer 5. handoff => null (no TMS/outbox write). */
+export function actionToOutbox(action: AgentAction): OutboxMapping | null {
+  switch (action.kind) {
+    case "opt_out":
+      return { kind: "opt_out", action: "opt_out" };
+    case "reattempt":
+      return { kind: "outcome", action: "reattempt" };
+    case "address_update":
+      return { kind: "outcome", action: "address" };
+    case "payment_mode":
+      return action.mode === "prepaid" ? { kind: "outcome", action: "prepaid" } : null;
+    case "rto":
+      return { kind: "outcome", action: "rto" };
+    case "handoff":
+      return null;
+  }
+}
+
 export type AgentState = {
   state: ConversationStateName;
   language: Language;
@@ -70,11 +90,18 @@ export type HandleMessageInput = {
   reasonCode?: string;
   pincodeServiceable?: boolean | null; // compat
   pincodeCheck?: PincodeCheck;
-  capabilities?: { allowPrepaid?: boolean; allowRto?: boolean; allowAddressUpdate?: boolean };
+  capabilities?: { allowPrepaid?: boolean; allowRto?: boolean; allowAddressUpdate?: boolean; allowReattempt?: boolean };
   mode?: "bot" | "human";
   llm?: LlmHint;
 };
 
+/**
+ * Orchestrator control signals.
+ * - check_pincode: caller must verify the pincode (serviceability) and re-call handleMessage
+ *   with the same message/state context plus pincodeCheck bound to that pincode.
+ *   Contract: when this is returned, there is NO action and NO state transition (state remains AWAIT_DETAILS).
+ * - need_llm: caller may consult LLM for disambiguation (future).
+ */
 export type EngineControl = { type: "check_pincode" } | { type: "need_llm" };
 export type EngineDebug = { reason?: string };
 
@@ -138,12 +165,12 @@ function getPincodeServiceableFor(input: HandleMessageInput, pincode: string | u
 function missingAddressAsk(parts: { line1?: string; landmark?: string; pincode?: string }, language: Language): string {
   if (!parts.line1 && !parts.landmark && !parts.pincode) return t(language, "ask_address");
   const missing: string[] = [];
-  if (!parts.line1) missing.push("house/flat");
-  if (!parts.landmark) missing.push("landmark");
-  if (!parts.pincode) missing.push("6-digit pincode");
+  if (!parts.line1) missing.push(t(language, "addr_field_line1"));
+  if (!parts.landmark) missing.push(t(language, "addr_field_landmark"));
+  if (!parts.pincode) missing.push(t(language, "addr_field_pincode"));
   if (missing.length === 0) return t(language, "ask_address");
-  // Keep it simple and safe (no PII).
-  return "Please share the missing details: " + missing.join(", ") + ".";
+  // Keep it simple and safe (no PII). No hardcoded English.
+  return t(language, "ask_address_missing", { missing: missing.join(", ") });
 }
 
 function handoff(state: AgentState, reason: string, message: string): HandleMessageResult {
@@ -155,12 +182,16 @@ function handoff(state: AgentState, reason: string, message: string): HandleMess
   );
 }
 
-function capabilityAllowed(input: HandleMessageInput, action: "address_update" | "payment_mode_prepaid" | "rto"): boolean {
+function capabilityAllowed(
+  input: HandleMessageInput,
+  action: "address_update" | "payment_mode_prepaid" | "rto" | "reattempt",
+): boolean {
   const caps = input.capabilities;
   if (!caps) return true;
   if (action === "address_update") return caps.allowAddressUpdate !== false;
   if (action === "payment_mode_prepaid") return caps.allowPrepaid !== false;
   if (action === "rto") return caps.allowRto !== false;
+  if (action === "reattempt") return caps.allowReattempt !== false;
   return true;
 }
 
@@ -181,11 +212,11 @@ function isPlausibleAddressFieldAnswer(text: string, state: AgentState): boolean
   const yn = detectYesNo(raw);
   if (yn && raw.split(/\s+/).length <= 3) return false;
   // pincode-only answer is fine
-  if (/d{6}/.test(raw)) return true;
-  // needs some alphanumeric content
-  if (!/[a-zA-Z0-9ऀ-ॿ஀-௿]/.test(raw)) return false;
+  if (/\b\d{6}\b/.test(raw)) return true;
+  // needs some alphanumeric content (Unicode-safe for Hindi/Tamil/etc.)
+  if (!/[\p{L}\p{N}]/u.test(raw)) return false;
   // very short gibberish like "???" should not be captured
-  const lettersDigits = raw.replace(/[^a-zA-Z0-9ऀ-ॿ஀-௿]/g, "");
+  const lettersDigits = raw.replace(/[^\p{L}\p{N}]/gu, "");
   if (lettersDigits.length < 3) return false;
   return true;
 }
@@ -284,6 +315,9 @@ export function handleMessage(input: HandleMessageInput): HandleMessageResult {
             next.context.slot = undefined;
             return reply(next, [slotOverReply(next.language, input.now)]);
           }
+          if (!capabilityAllowed(input, "reattempt")) {
+            return handoff(next, "capability_not_allowed", t(next.language, "handoff"));
+          }
           next.state = "AWAIT_CONFIRM";
           return reply(next, [confirmText(next.context.date, next.context.slot, next.language)]);
         }
@@ -296,6 +330,9 @@ export function handleMessage(input: HandleMessageInput): HandleMessageResult {
       }
 
       if (base.context.actionType === "reattempt" && base.context.date && base.context.slot) {
+        if (!capabilityAllowed(input, "reattempt")) {
+          return handoff(base, "capability_not_allowed", t(language, "handoff"));
+        }
         if (isSlotPastForDate(base.context.date, base.context.slot, input.now)) {
           const next: AgentState = { ...base, state: "AWAIT_DETAILS", attempts: 0, context: { ...base.context, slot: undefined } };
           return reply(next, [slotOverReply(next.language, input.now)]);
@@ -350,6 +387,9 @@ export function handleMessage(input: HandleMessageInput): HandleMessageResult {
           if (isSlotPastForDate(next.context.date, next.context.slot, input.now)) {
             next.context.slot = undefined;
             return reply(next, [slotOverReply(next.language, input.now)]);
+          }
+          if (!capabilityAllowed(input, "reattempt")) {
+            return handoff(next, "capability_not_allowed", t(next.language, "handoff"));
           }
           next.state = "AWAIT_CONFIRM";
           return reply(next, [confirmText(next.context.date, next.context.slot, next.language)]);
@@ -441,6 +481,7 @@ export function handleMessage(input: HandleMessageInput): HandleMessageResult {
             return reply(next, [t(next.language, "confirm_address", { details })]);
           }
           // Pincode present but no pincodeCheck provided by orchestrator: return control signal.
+          // Contract: no action, no state transition; caller must re-call with matching pincodeCheck.
           next.state = "AWAIT_DETAILS";
           next.attempts = 0;
           return reply(next, [t(next.language, "ask_pincode_check")], { control: { type: "check_pincode" } });
@@ -543,6 +584,9 @@ export function handleMessage(input: HandleMessageInput): HandleMessageResult {
       next.attempts = 0;
       next.context.slot = undefined;
       return reply(next, [slotOverReply(next.language, input.now)]);
+    }
+    if (!capabilityAllowed(input, "reattempt")) {
+      return handoff(next, "capability_not_allowed", t(next.language, "handoff"));
     }
     next.state = "AWAIT_CONFIRM";
     next.attempts = 0;

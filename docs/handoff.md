@@ -127,3 +127,20 @@ Not done:
 
 Questions:
 - Confirm slot-over cutoffs (12/17/20 IST) and whether reattempt should be capability-gated.
+
+## [layer 4 complete-slice] backend -> main
+Changed:
+- Completed Layer 4 core gaps in lib/agent/*: missing-address prompt is template-driven (all 4 langs), reattempt capability gating added, Unicode-safe address-field acceptance fixed, check_pincode control contract clarified, ctionToOutbox() mapping exported for Layer 5.
+- Added lib/agent/engine.layer4fixes.test.ts.
+
+Check with:
+- 
+px vitest run lib/agent && npm run typecheck && npm run lint && npm test
+
+Not done:
+- Orchestrator/Layer 5 wiring; tick/webhook sync runtime (Layer 3).
+- Some legacy hi/ta template strings in 	emplates.ts appear garbled in source baseline and should be restored to proper UTF-8 copy.
+
+Questions:
+- Should reattempt be gated at flow start (not only confirm/emit)?
+- Confirm slot cutoffs (12/17/20 IST).
