@@ -15,7 +15,14 @@ export type TemplateKey =
   | "handoff"
   | "opted_out"
   | "not_understood"
-  | "sunday_unavailable";
+  | "sunday_unavailable"
+  | "opening_generic"
+  | "refuse_promise"
+  | "abusive_close"
+  | "ask_pincode"
+  | "confirm_prepaid"
+  | "confirm_rto"
+  | "handoff_post_done";
 
 type Dict = Record<TemplateKey, string>;
 
@@ -35,6 +42,13 @@ const EN: Dict = {
   opted_out: "You have been opted out. We will not message you again.",
   not_understood: "Sorry, I didn't understand. Please reply with the requested details.",
   sunday_unavailable: "Sunday delivery is not available. Please choose another day (today to next 3 days).",
+  opening_generic: "Hi, about your delivery: please reply with what you need (reschedule, address update, or help from our team).",
+  refuse_promise: "Sorry, I can't promise refunds, discounts, free delivery, or an exact delivery time. I can help with reschedule, address update, prepaid switch, or connect you to our team.",
+  abusive_close: "I can help with your delivery, but I can't continue with abusive messages. I'm connecting you with our team.",
+  ask_pincode: "Please share the 6-digit pincode.",
+  confirm_prepaid: "Please confirm: switch this delivery to prepaid (pay online). Reply \"yes\" to confirm or tell me what to change.",
+  confirm_rto: "Please confirm: you want to cancel this delivery and return it to sender. Reply \"yes\" to confirm or tell me what to change.",
+  handoff_post_done: "This delivery request is already completed. I'm connecting you with our team to help with changes.",
 };
 
 const HINGLISH: Dict = {
@@ -53,6 +67,13 @@ const HINGLISH: Dict = {
   opted_out: "Aap opt-out ho gaye hain. Hum aapko aur message nahi bhejenge.",
   not_understood: "Maaf kijiye, mujhe samajh nahi aaya. Kripya requested details bhejein.",
   sunday_unavailable: "Sunday delivery available nahi hai. Kripya koi aur din choose karein (aaj se agle 3 din).",
+  opening_generic: "Hi, aapki delivery ke baare mein: please batayein aapko kya chahiye (reschedule, address update, ya team ki help).",
+  refuse_promise: "Maaf kijiye, main refund, discount, free delivery, ya exact delivery time ka promise nahi kar sakta/sakti. Main reschedule, address update, prepaid switch, ya team se connect karne mein help kar sakta/sakti hoon.",
+  abusive_close: "Main delivery mein help kar sakta/sakti hoon, lekin abusive messages ke saath continue nahi kar sakta/sakti. Main aapko team se connect kar raha/rahi hoon.",
+  ask_pincode: "Kripya 6-digit pincode bhejein.",
+  confirm_prepaid: "Please confirm: is delivery ko prepaid (online payment) par switch karein? Confirm ke liye \"yes\" likhein, ya jo change karna hai batayein.",
+  confirm_rto: "Please confirm: aap is delivery ko cancel karke return karna chahte hain. Confirm ke liye \"yes\" likhein, ya jo change karna hai batayein.",
+  handoff_post_done: "Ye delivery request already complete ho chuki hai. Changes ke liye main aapko team se connect kar raha/rahi hoon.",
 };
 
 const HI: Dict = {
@@ -71,6 +92,13 @@ const HI: Dict = {
   opted_out: "आपने ऑप्ट-आउट कर दिया है। हम आपको और संदेश नहीं भेजेंगे।",
   not_understood: "माफ़ कीजिए, मुझे समझ नहीं आया। कृपया माँगी गई जानकारी भेजें।",
   sunday_unavailable: "रविवार को डिलीवरी उपलब्ध नहीं है। कृपया कोई और दिन चुनें (आज से अगले 3 दिन)।",
+  opening_generic: "नमस्ते, आपकी डिलीवरी के बारे में: कृपया बताएं आपको क्या चाहिए (रीशेड्यूल, पता अपडेट, या टीम की मदद)।",
+  refuse_promise: "माफ़ कीजिए, मैं रिफंड, डिस्काउंट, फ्री डिलीवरी या सटीक डिलीवरी समय का वादा नहीं कर सकता/सकती। मैं रीशेड्यूल, पता अपडेट, प्रीपेड स्विच, या टीम से जोड़ने में मदद कर सकता/सकती हूँ।",
+  abusive_close: "मैं डिलीवरी में मदद कर सकता/सकती हूँ, लेकिन अपमानजनक संदेशों के साथ जारी नहीं रख सकता/सकती। मैं आपको टीम से जोड़ रहा/रही हूँ।",
+  ask_pincode: "कृपया 6-अंकों का पिनकोड भेजें।",
+  confirm_prepaid: "कृपया पुष्टि करें: इस डिलीवरी को प्रीपेड (ऑनलाइन भुगतान) पर बदलें? पुष्टि के लिए \"yes\" लिखें, या जो बदलना है बताएं।",
+  confirm_rto: "कृपया पुष्टि करें: आप इस डिलीवरी को रद्द करके वापस भेजना चाहते हैं। पुष्टि के लिए \"yes\" लिखें, या जो बदलना है बताएं।",
+  handoff_post_done: "यह डिलीवरी अनुरोध पहले ही पूरा हो चुका है। बदलाव के लिए मैं आपको टीम से जोड़ रहा/रही हूँ।",
 };
 
 const TA: Dict = {
@@ -89,6 +117,13 @@ const TA: Dict = {
   opted_out: "நீங்கள் opt-out செய்துவிட்டீர்கள். இனி செய்திகள் அனுப்ப மாட்டோம்.",
   not_understood: "மன்னிக்கவும், புரியவில்லை. தயவுசெய்து கேட்ட விவரங்களை அனுப்புங்கள்.",
   sunday_unavailable: "ஞாயிறு டெலிவரி கிடைக்காது. தயவுசெய்து மற்ற நாளை தேர்வு செய்யுங்கள் (இன்று முதல் அடுத்த 3 நாட்கள்).",
+  opening_generic: "வணக்கம், உங்கள் டெலிவரி பற்றி: உங்களுக்கு என்ன வேண்டும் என்று பதிலளிக்கவும் (மீண்டும் அட்டவணை, முகவரி புதுப்பிப்பு, அல்லது குழு உதவி).",
+  refuse_promise: "மன்னிக்கவும், பணத்திரும்பல், தள்ளுபடி, இலவச டெலிவரி அல்லது சரியான நேர வாக்குறுதி தர முடியாது. மீண்டும் அட்டவணை, முகவரி புதுப்பிப்பு, prepaid மாற்றம், அல்லது குழுவுடன் இணைப்பதில் உதவ முடியும்.",
+  abusive_close: "டெலிவரியில் உதவ முடியும், ஆனால் அவமதிக்கும் செய்திகளுடன் தொடர முடியாது. உங்களை எங்கள் குழுவுடன் இணைக்கிறேன்.",
+  ask_pincode: "தயவுசெய்து 6 இலக்க பின்கோடை அனுப்பவும்.",
+  confirm_prepaid: "உறுதிப்படுத்தவும்: இந்த டெலிவரியை prepaid (ஆன்லைன் கட்டணம்) ஆக மாற்றவா? உறுதிக்கு \"yes\" என்று பதிலளிக்கவும், அல்லது மாற்ற வேண்டியதை சொல்லவும்.",
+  confirm_rto: "உறுதிப்படுத்தவும்: இந்த டெலிவரியை ரத்து செய்து திருப்பி அனுப்ப வேண்டுமா? உறுதிக்கு \"yes\" என்று பதிலளிக்கவும், அல்லது மாற்ற வேண்டியதை சொல்லவும்.",
+  handoff_post_done: "இந்த டெலிவரி கோரிக்கை ஏற்கனவே முடிந்துவிட்டது. மாற்றங்களுக்கு உங்களை குழுவுடன் இணைக்கிறேன்.",
 };
 
 const DICTS: Record<Language, Dict> = { en: EN, hinglish: HINGLISH, hi: HI, ta: TA };

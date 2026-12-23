@@ -40,3 +40,48 @@ Check with:
 pm run lint && npm run typecheck && npm test (all passing locally). Review lib/agent/engine.ts for state transitions.
 Not done: Full reason-specific opening selection in orchestrator, prepaid-switch/RTO/refusal/abuse flows, pincode serviceability action wiring, outbox/TMS write execution, eval routes, reminders, UI.
 Questions: For ADDRESS_ISSUE, should orchestrator require live pincode serviceability check before passing pincodeServiceable=true to engine? (planned yes.)
+
+## [layer 4->5] architect -> backend
+Changed:
+- Proposed minimal Layer 4 contract additions in lib/agent (types + pure control flow) to cover: opening by reason code, partial address completion (ask-missing-only + bad-pincode retry), pincode-check dependency, COD prepaid switch confirm, customer-refused->RTO confirm, abuse-vs-useful handling, promise refusal, LLM fallback boundary, and post-DONE change guard.
+- Proposed Layer 5 orchestrator contract: validate/lock/dedupe -> persist inbound -> pure core decision -> resolve pincode/LLM controls -> persist intent+outbox in tx -> execute TMS outbox with same idempotency key -> reply after write outcome; tick retries pending/unknown.
+
+Check with:
+- Confirm type additions align with existing lib/agent/engine.ts exports and PLAN §6 states/actions.
+- Unit-test the new pure cases first (date/yes-no/opt-out/address/reason openings/prepaid/rto/abuse/promise/DONE guard).
+- Integration-test with fake TMS + real DB tx: double-send, timeout-then-retry-same-key, outbox-before-call, 4xx terminal handoff.
+
+Not done:
+- No feature code changes applied; no DB migration for outbox claim fields beyond existing schema (may need claimed_at/next_retry_at if wanted, but can defer).
+- No LLM prompt/schema implementation, no orchestrator/routes/UI, no real TMS pincode city-mismatch mapping.
+
+Questions:
+- For pincode check result, do we trust shipment.city or TMS pincode city as canonical on mismatch? (proposed: mismatch => handoff, no write.)
+- For "slot already over today": do we auto-offer next valid slot/day in core, or handoff/ask? (proposed: core returns ask/alternative using injected 
+ow, no clock reads.)
+
+## [layer 4] backend -> reviewer/main
+Changed:
+- Extended pure agent core in lib/agent: added getOpening(reasonCode, language) mapping 5 reason codes with safe generic + debug marker for unknown reasons.
+- Extended types minimally (engine.ts): AgentAction now supports payment_mode prepaid and rto; HandleMessageInput supports pincodeCheck/mode/capabilities/llm; HandleMessageResult supports optional control/debug.
+- Engine rules: STOP still wins; human mode no-op; post-DONE non-STOP => handoff(post_done_change); abusive-only => CLOSED polite template (no action); abusive+actionable continues; promise/refund/discount/free-delivery/exact-time => refusal template (no action, no promise).
+- COD_NOT_READY: prepaid intent => confirm then emit payment_mode prepaid on yes; reschedule/date-slot => normal reattempt flow.
+- CUSTOMER_REFUSED: keep/reschedule/yes/date-slot => reattempt flow; return/cancel/no (when asking keep/return) => confirm RTO then emit rto(customer_refused_confirmed) on yes only.
+- Address flow: keeps partial parts, asks missing only; complete address with no pincode check => control {type:"check_pincode"} (no confirm/write); serviceable false asks different pincode and tracks badPincodeCount, repeated bad => handoff(pincode_not_serviceable); serviceable true confirms then emits address_update.
+- Added parse helpers (rule-first, no model): detectAbuse/hasActionableContent/detectPromiseRequest/detectPrepaidIntent/detectRescheduleIntent/detectReturnIntent/detectKeepIntent.
+- Added template keys in all 4 languages (opening_generic, refuse_promise, abusive_close, ask_pincode, confirm_prepaid, confirm_rto, handoff_post_done).
+
+Check with:
+- npm run typecheck
+- npm run lint
+- npm test (or npx vitest run lib/agent)
+
+Not done:
+- No orchestrator/DB/outbox/TMS wiring; no LLM prompt/schema/call; no pincode city-mismatch check logic (engine only consumes pincodeCheck.serviceable boolean / control signal).
+- No routes/UI/evals/reminders.
+- capabilities/llm inputs are accepted by type but not deeply used (minimal hook only); orchestrator should own LLM fallback and capability gating.
+- Address confirm replies still echo address details for confirmation (functional/legacy behavior); debug/control contain no PII.
+
+Questions:
+- Confirm RTO action shape is acceptable to orchestrator/TMS layer (kind:"rto", reason:"customer_refused_confirmed").
+- For pincode city mismatch, should pincodeCheck gain cityMatch or should orchestrator handoff before calling core?

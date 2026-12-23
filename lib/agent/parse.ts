@@ -1,4 +1,4 @@
-export type Slot = "morning" | "afternoon" | "evening";
+﻿export type Slot = "morning" | "afternoon" | "evening";
 export type YesNo = "yes" | "no";
 
 function norm(text: string) {
@@ -40,7 +40,58 @@ export function detectOptOut(text: string): boolean {
     /\bdon't\s+(message|text|contact|call)\b/i,
     /\bunsubscribe\b/i,
     /\b(bhejna\s+band\s+karo|band\s+karo|mat\s+bhejo|message\s+mat\s+karo)\b/i,
-    /\b(செய்தி அனுப்ப வேண்டாம்|நிறுத்து)\b/i,
+    /\b(நிறுத்துங்கள்|செய்தி வேண்டாம்)\b/i,
   ];
   return patterns.some((p) => p.test(raw));
+}
+
+export function detectAbuse(text: string): boolean {
+  const t = norm(text);
+  return hasAny(t, [
+    /\b(idiot|idiots|stupid|useless|moron|dumb|nonsense|shit|fuck|bloody|bastard)\b/i,
+    /\b(bakwaas|bakwas|chutiya|pagal)\b/i,
+  ]);
+}
+
+export function detectPromiseRequest(text: string): boolean {
+  const t = norm(text);
+  return hasAny(t, [
+    /\b(refund|discount|free\s+delivery|free\s+shipping|compensation|compensate)\b/i,
+    /\b(exact\s+time|exactly\s+at|guarantee|guaranteed|promise)\b/i,
+    /\b(\d{1,2}:\d{2}\s*(am|pm)?)\b.*\b(exact|exactly|sharp|guarantee|promise)\b/i,
+    /\b(exact|exactly|sharp)\b.*\b(\d{1,2}:\d{2}\s*(am|pm)?)\b/i,
+  ]);
+}
+
+export function detectPrepaidIntent(text: string): boolean {
+  const t = norm(text);
+  return hasAny(t, [/\b(prepaid|pay\s+online|online\s+payment|upi|card\s+payment|paid\s+online)\b/i]);
+}
+
+export function detectRescheduleIntent(text: string): boolean {
+  const t = norm(text);
+  return hasAny(t, [/\b(reschedule|re[-\s]?attempt|deliver\s+again|come\s+again|send\s+again|kal\s+aana|aana)\b/i]);
+}
+
+export function detectReturnIntent(text: string): boolean {
+  const t = norm(text);
+  return hasAny(t, [/\b(return|rto|cancel|send\s+back|take\s+back|dont\s+want|don't\s+want|do\s+not\s+want)\b/i]);
+}
+
+export function detectKeepIntent(text: string): boolean {
+  const t = norm(text);
+  return hasAny(t, [/\b(keep|still\s+want|want\s+it|deliver\s+it|continue|proceed)\b/i]);
+}
+
+export function hasActionableContent(text: string): boolean {
+  const t = norm(text);
+  if (detectSlot(text)) return true;
+  if (detectPrepaidIntent(text) || detectRescheduleIntent(text) || detectReturnIntent(text) || detectKeepIntent(text)) return true;
+  if (detectOptOut(text)) return true;
+  // date-like / address-like / pincode-like hints
+  if (/\b(today|tomorrow|kal|parso|aaj|day\s+after)\b/i.test(t)) return true;
+  if (/\b\d{6}\b/.test(t)) return true;
+  if (/\b(address|ghar|pata|landmark|near|flat|house|pincode)\b/i.test(t)) return true;
+  if (/\b(morning|afternoon|evening|subah|dopahar|shaam|sham)\b/i.test(t)) return true;
+  return false;
 }
