@@ -1,11 +1,11 @@
-# Architecture
+﻿# Architecture
 
 This document describes the intended system design for Dellivery NDR Rescue (per `PLAN.md`) and the current implementation status.
 
 ## Status (current)
 
-- **Implemented now (Layer 1):** Next.js app scaffold, env validation, Supabase/Postgres migration + health check (`/api/health`), Vercel deployment.
-- **Not implemented yet:** TMS client, NDR sync, conversation engine, outbox write-back, eval routes, LLM fallback, ops UI, customer chat, cron tick/reminders.
+- **Implemented now:** Layer 1 scaffold + Supabase/Postgres migration + /api/health deployed. Layer 2 TMS client (lib/tms) with retries/backoff/429 handling/idempotency headers + tests. Layer 3 sync foundation (lib/service/sync*, sync_state migration, webhook stub). Layer 4 agent-core slices (lib/agent/*: parsers, templates, pure engine) with tests.
+- **Not implemented yet:** Full sync/tick orchestration, outbox write-back worker, eval routes, LLM fallback integration, ops UI, customer chat/demo polish, reminders/opt-out persistence flow.
 
 ## High-Level System Diagram
 
@@ -109,7 +109,7 @@ sequenceDiagram
 
 ## Data Model (initial)
 
-Defined in `lib/db/migrations/001_init.sql` (from `PLAN.md §4`).
+Defined in `lib/db/migrations/001_init.sql` (from `PLAN.md Â§4`).
 
 ```mermaid
 erDiagram
@@ -214,3 +214,4 @@ erDiagram
 - **Pilot:** current design (Next.js + Supabase + outbox).
 - **10x:** proper queue, separate sync worker, DB-side metrics.
 - **100x:** higher/batched TMS throughput, partitioned events, push updates instead of polling.
+
