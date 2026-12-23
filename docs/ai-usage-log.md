@@ -11,3 +11,7 @@ Track meaningful AI assistance during the build (what was asked, what was kept/c
 | 2025-12-23 | OpenCode (GPT-5.2) | Implement Layer 2 TMS client with TDD | Retry/backoff, 429 Retry-After, timeout, idempotency-key header, rate-limit helper | Fixed timeout test to simulate real retry; hardened 4xx/no-retry cases | itest TMS tests (429/500/timeout/lost response), typecheck/lint |
 | 2025-12-23 | OpenCode (GPT-5.2) | Implement Layer 3 sync foundation | Sync pagination cursor, normalized upsert, webhook stub secret check | Ignored webhook body as untrusted hint; encrypted/hashed customer fields in sync DB helper | itest sync test (idempotent upsert), typecheck/lint |
 | 2025-12-23 | OpenCode (GPT-5.2) | Implement Layer 4 agent core slices | Date/slot/yes-no/opt-out/address/language parsers, templates, engine state transitions | Fixed unknown-message bug (was not handing off), fixed template literal mangling, added Sunday/out-of-range/address confirm guards | itest agent tests, full typecheck/lint/test suite |
+| 2025-12-23 | OpenCode (GPT-5.2) | Layer 4 backend subagent slice (prepaid/RTO/abuse/promise/openings) | New parse/template/engine rules + tests | Kept core pure; added control/debug shapes; pending reviewer/breaker hardening | 
+pm run typecheck, 
+pm test, 
+pm run lint |
