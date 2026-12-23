@@ -154,7 +154,7 @@ curl -X POST "$BASE_URL/api/eval/conversations/<CONVERSATION_ID>/messages" \
 | Repo + plan + agent instructions | Done | `PLAN.md`, `AGENTS.md`, `.opencode/agents/*` |
 | Layer 1 skeleton | Done | Next.js app, env check, DB migration, `/api/health`, Vercel deploy |
 | TMS client/retry/limiter | Done (foundation) | `lib/tms` client + DB rate limiter + tests for 429/500/timeout/lost response |
-| NDR sync/webhook | Not started | Layer 3 |
+| NDR sync/webhook | In progress (foundation) | Sync cursor + idempotent upsert helper + webhook stub (secret-checked, body ignored) |
 | Agent core (rules/state/templates) | Not started | Layer 4 |
 | Orchestrator/outbox/write-back | Not started | Layer 5 |
 | Eval routes | Not started | Layer 6 |
