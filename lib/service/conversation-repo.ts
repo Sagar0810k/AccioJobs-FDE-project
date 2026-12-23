@@ -286,3 +286,26 @@ export async function listMessages(
   );
   return res.rows;
 }
+
+export async function upsertOptOut(
+  db: DbQueryer,
+  input: { tenantId: string; phoneHash: string },
+): Promise<void> {
+  await db.query(
+    `insert into opt_outs (tenant_id, phone_hash)
+     values ($1, $2)
+     on conflict (tenant_id, phone_hash) do nothing`,
+    [input.tenantId, input.phoneHash],
+  );
+}
+
+export async function isOptedOut(
+  db: DbQueryer,
+  input: { tenantId: string; phoneHash: string },
+): Promise<boolean> {
+  const res = await db.query(
+    `select 1 from opt_outs where tenant_id = $1 and phone_hash = $2 limit 1`,
+    [input.tenantId, input.phoneHash],
+  );
+  return (res.rowCount ?? 0) > 0;
+}

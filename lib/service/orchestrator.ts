@@ -16,8 +16,10 @@ import {
   getConversationByPublicToken,
   getConversationByTenantNdr,
   insertMessage,
+  isOptedOut,
   releaseConversationLease,
   updateConversationState,
+  upsertOptOut,
   type ConversationRow,
 } from "./conversation-repo";
 import {
@@ -83,6 +85,7 @@ type ShipmentContext = {
   city: string | null;
   payment_mode: string | null;
   reason_code: string | null;
+  phone_hash: string | null;
 };
 
 
@@ -110,7 +113,7 @@ function toAgentState(conv: ConversationRow): AgentState {
 async function loadShipmentContext(db: Pick<Pool, "query">, conv: ConversationRow): Promise<ShipmentContext | null> {
   if (!conv.tenant_id || !conv.awb) return null;
   const res = await db.query<ShipmentContext>(
-    `select city, payment_mode, reason_code from shipments where tenant_id = $1 and awb = $2 limit 1`,
+    `select city, payment_mode, reason_code, phone_hash from shipments where tenant_id = $1 and awb = $2 limit 1`,
     [conv.tenant_id, conv.awb],
   );
   return res.rows[0] ?? null;
@@ -250,6 +253,21 @@ export async function handleInboundMessage(input: HandleInboundInput): Promise<H
   }
 
   try {
+    // No further bot sends when opted out (local state or local opt_out record).
+    if (leased.state === "OPTED_OUT") {
+      return { ok: true, conversationId: conv.id, state: leased.state, replies: [] };
+    }
+
+    // Load minimal shipment context for engine (no PII). Also used for opt-out checks.
+    const shipment = await loadShipmentContext(db, leased);
+    if (leased.tenant_id && shipment?.phone_hash) {
+      const opted = await isOptedOut(db, { tenantId: leased.tenant_id, phoneHash: shipment.phone_hash });
+      if (opted) {
+        await updateConversationState(db, { conversationId: leased.id, state: "OPTED_OUT", mode: "bot", handoffReason: null, lastInboundAt: input.now });
+        return { ok: true, conversationId: conv.id, state: "OPTED_OUT", replies: [] };
+      }
+    }
+
     // Dedupe inbound by (conversation_id, client_id).
     const inbound = await insertMessage(db, {
       conversationId: conv.id,
@@ -260,11 +278,16 @@ export async function handleInboundMessage(input: HandleInboundInput): Promise<H
     });
     if (!inbound.inserted && input.clientId) {
       const replies = await getBotRepliesForClientId(db, { conversationId: conv.id, clientId: input.clientId });
-      return { ok: true, conversationId: conv.id, state: leased.state, replies, deduped: true };
+      if (replies.length > 0) {
+        return { ok: true, conversationId: conv.id, state: leased.state, replies, deduped: true };
+      }
+      // Crash window: inbound was saved but bot replies were not. Return a safe fallback (never empty).
+      const lang = asLanguage(leased.language);
+      const fallback =
+        leased.state === "OPTED_OUT" ? [safeOptOutReply(lang)] : [safeTeamConfirmReply(lang)];
+      return { ok: true, conversationId: conv.id, state: leased.state, replies: fallback, deduped: true };
     }
 
-    // Load minimal shipment context for engine (no PII).
-    const shipment = await loadShipmentContext(db, leased);
     const reasonCode = shipment?.reason_code ?? undefined;
 
     // Run pure engine.
@@ -356,7 +379,14 @@ export async function handleInboundMessage(input: HandleInboundInput): Promise<H
       let persistedState: ConversationStateName = engineOut.state.state;
       let handoffReason: string | null = engineOut.state.handoffReason ?? null;
       if (action) {
-        if (outboxPlan.kind === "conflicting_outcome") {
+        if (action.kind === "opt_out") {
+          // STOP is locally effective immediately. TMS opt-out is best-effort via outbox.
+          if (leased.tenant_id && shipment?.phone_hash) {
+            await upsertOptOut(tx, { tenantId: leased.tenant_id, phoneHash: shipment.phone_hash });
+          }
+          persistedState = "OPTED_OUT";
+          handoffReason = null;
+        } else if (outboxPlan.kind === "conflicting_outcome") {
           persistedState = "HANDOFF";
           handoffReason = "conflicting_outcome";
         } else {
@@ -391,6 +421,37 @@ export async function handleInboundMessage(input: HandleInboundInput): Promise<H
         replies: engineOut.replies,
         handoffReason: planned.handoffReason ?? undefined,
       };
+    }
+
+    // Opt-out: locally effective already (opt_outs upserted + conversation OPTED_OUT in tx).
+    // Still enqueue/attempt TMS opt_out outbox for retry, but NEVER handoff/pending the conversation.
+    if (action.kind === "opt_out") {
+      const replies = engineOut.replies.length > 0 ? engineOut.replies : [safeOptOutReply(engineOut.state.language)];
+      if (planned.outboxPlan.kind === "inserted" || planned.outboxPlan.kind === "duplicate") {
+        const outboxRow = planned.outboxPlan.outbox;
+        const alreadyTerminal = planned.outboxPlan.kind === "duplicate" && (outboxRow.status === "done" || outboxRow.status === "failed");
+        if (!alreadyTerminal) {
+          const exec = input.tmsClient
+            ? await executeOutboxRow(input.tmsClient, outboxRow)
+            : ({ ok: false, disposition: "retryable_unknown", reason: "tms_client_unavailable" } as const);
+          if (exec.ok) {
+            await markOutboxDone(db, { id: outboxRow.id });
+            await appendEvent(db, { tenantId: leased.tenant_id, awb: leased.awb, conversationId: leased.id, type: "tms_write_ok", detail: { outbox_id: outboxRow.id, action: outboxRow.action } });
+          } else if (exec.disposition === "terminal_error") {
+            await markOutboxFailedTerminal(db, { id: outboxRow.id, error: exec.reason });
+            await appendEvent(db, { tenantId: leased.tenant_id, awb: leased.awb, conversationId: leased.id, type: "tms_write_terminal_error", detail: { outbox_id: outboxRow.id, reason: exec.reason } });
+          } else {
+            const nextRetryAt = nextOutboxRetryAt(Math.max(1, outboxRow.tries), input.now);
+            await markOutboxRetry(db, { id: outboxRow.id, error: exec.reason, nextRetryAt });
+            await appendEvent(db, { tenantId: leased.tenant_id, awb: leased.awb, conversationId: leased.id, type: "tms_write_pending", detail: { outbox_id: outboxRow.id, reason: exec.reason, disposition: exec.disposition } });
+          }
+        }
+      } else {
+        // No outbox row to retry (unexpected). Local opt-out still stands.
+        await appendEvent(db, { tenantId: leased.tenant_id, awb: leased.awb, conversationId: leased.id, type: "opt_out_local_only", detail: { reason: planned.outboxPlan.kind } });
+      }
+      await insertOutboundMessages(db, { conversationId: leased.id, replies, meta: { kind: "opt_out" } });
+      return { ok: true, conversationId: leased.id, state: "OPTED_OUT", replies };
     }
 
     // Conflicting outcome: no TMS call.
@@ -491,7 +552,34 @@ async function finalizeOutboxConversation(
   input: { state: ConversationStateName; handoffReason?: string | null; reply: string; eventType: string; eventDetail?: Record<string, unknown>; now: Date },
 ): Promise<void> {
   if (!row.conversation_id) return;
-  await withTx(db,async (tx) => {
+  await withTx(db, async (tx) => {
+    const convRes = await tx.query<{ state: string; mode: string; handoff_reason: string | null }>(
+      `select state, mode, handoff_reason from conversations where id = $1 limit 1 for update`,
+      [row.conversation_id],
+    );
+    const conv = convRes.rows[0];
+    if (!conv) return;
+
+    // Never override human-owned conversations.
+    if (conv.mode === "human") return;
+    // Don't resurrect/contradict terminal local states.
+    if (conv.state === "OPTED_OUT" || conv.state === "CLOSED") return;
+
+    // Only reconcile conversations still waiting on this TMS outcome (or pending-noted handoff).
+    const canReconcile =
+      conv.state === "AWAIT_CONFIRM" ||
+      (conv.state === "HANDOFF" && conv.handoff_reason === "tms_pending");
+    if (!canReconcile) return;
+
+    // Idempotency: avoid duplicate reconciliation reply for the same outbox row.
+    const existingReply = await tx.query(
+      `select 1 from messages
+       where conversation_id = $1 and sender = 'bot' and (meta->>'outbox_id') = $2
+       limit 1`,
+      [row.conversation_id, String(row.id)],
+    );
+    const alreadyReplied = (existingReply.rowCount ?? 0) > 0;
+
     await appendEvent(tx, {
       tenantId: row.tenant_id,
       awb: row.awb,
@@ -505,7 +593,13 @@ async function finalizeOutboxConversation(
       handoffReason: input.handoffReason ?? null,
       resolvedAt: input.state === "DONE" || input.state === "OPTED_OUT" ? input.now : null,
     });
-    await insertOutboundMessages(tx, { conversationId: row.conversation_id!, replies: [input.reply], meta: { kind: input.eventType, outbox_id: row.id } });
+    if (!alreadyReplied) {
+      await insertOutboundMessages(tx, {
+        conversationId: row.conversation_id!,
+        replies: [input.reply],
+        meta: { kind: input.eventType, outbox_id: row.id },
+      });
+    }
   });
 }
 

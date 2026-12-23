@@ -162,11 +162,27 @@ export type ClaimedOutboxRow = OutboxRow & { claim_token: string };
 
 export async function claimOutboxBatch(
   db: DbQueryer,
-  input: { limit: number; now?: Date; claimToken?: string },
+  input: { limit: number; now?: Date; claimToken?: string; staleProcessingMs?: number },
 ): Promise<ClaimedOutboxRow[]> {
   const limit = Math.max(1, Math.min(100, Math.trunc(input.limit)));
   const claimToken = input.claimToken ?? randomUUID();
-  const nowIso = (input.now ?? new Date()).toISOString();
+  const now = input.now ?? new Date();
+  const nowIso = now.toISOString();
+  const staleProcessingMs = Math.max(30_000, Math.trunc(input.staleProcessingMs ?? 120_000));
+  const staleBeforeIso = new Date(now.getTime() - staleProcessingMs).toISOString();
+
+  // Reclaim stale processing rows (crashed worker). Keep TMS idempotency key unchanged.
+  await db.query(
+    `update outbox
+     set status = 'pending',
+         claimed_at = null,
+         claim_token = null,
+         next_retry_at = coalesce(next_retry_at, $2::timestamptz)
+     where status = 'processing'
+       and claimed_at is not null
+       and claimed_at < $1::timestamptz`,
+    [staleBeforeIso, nowIso],
+  );
 
   const res = await db.query<OutboxRow>(
     `with picked as (
