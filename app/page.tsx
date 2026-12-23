@@ -41,12 +41,20 @@ export default function Home() {
         </Link>
       </div>
 
-      <div className="mt-12 rounded-card border border-slate-200 bg-surface p-5 text-sm text-muted">
-        <p className="font-medium text-ink">Status</p>
-        <p className="mt-2">Layer 1 skeleton: app, DB schema, env check, and health route are being set up. Demo and ops flows come in later layers.</p>
-        <p className="mt-2">
-          Health: <Link className="text-accent underline" href="/api/health">/api/health</Link>
-        </p>
+      <div className="mt-12 grid gap-4 md:grid-cols-3">
+        <div className="rounded-card border border-slate-200 bg-surface p-5 text-sm">
+          <p className="font-medium text-ink">Built now</p>
+          <p className="mt-2 text-muted">Layer 1 skeleton + DB/health + Layer 2 TMS client (retries, 429 backoff, idempotency key support).</p>
+        </div>
+        <div className="rounded-card border border-slate-200 bg-surface p-5 text-sm">
+          <p className="font-medium text-ink">Safety defaults</p>
+          <p className="mt-2 text-muted">Rules first, confirm before write, no PII to LLM/logs, STOP opt-out, no false promises.</p>
+        </div>
+        <div className="rounded-card border border-slate-200 bg-surface p-5 text-sm">
+          <p className="font-medium text-ink">System links</p>
+          <p className="mt-2"><Link className="text-accent underline" href="/api/health">/api/health</Link></p>
+          <p className="mt-1 text-muted">Demo/Ops placeholders are live while core flows are built layer-by-layer.</p>
+        </div>
       </div>
     </main>
   );

@@ -6,7 +6,7 @@ Chat-based NDR (non-delivery report) rescue system: reach customers quickly, con
 
 - **Problem:** Failed COD deliveries create NDRs; manual desk calls reach ~35% customers late, causing avoidable RTO and cost.
 - **Solution:** A rules-first, multilingual chat flow that confirms a safe outcome (reattempt/address/prepaid/RTO/opt-out) and writes it to TMS with idempotency and human takeover.
-- **Current status:** Layer 1 skeleton is live (Next.js app + DB schema/migration + `/api/health`). Core NDR conversation/write-back/ops flows are being built in next layers.
+- **Current status:** Layer 1 skeleton is live (Next.js app + DB schema/migration + `/api/health`) and Layer 2 TMS client is implemented with retry/rate-limit tests. Core NDR conversation/write-back/ops flows are next.
 
 ## Live Links
 
@@ -153,7 +153,7 @@ curl -X POST "$BASE_URL/api/eval/conversations/<CONVERSATION_ID>/messages" \
 |---|---|---|
 | Repo + plan + agent instructions | Done | `PLAN.md`, `AGENTS.md`, `.opencode/agents/*` |
 | Layer 1 skeleton | Done | Next.js app, env check, DB migration, `/api/health`, Vercel deploy |
-| TMS client/retry/limiter | Not started | Layer 2 |
+| TMS client/retry/limiter | Done (foundation) | `lib/tms` client + DB rate limiter + tests for 429/500/timeout/lost response |
 | NDR sync/webhook | Not started | Layer 3 |
 | Agent core (rules/state/templates) | Not started | Layer 4 |
 | Orchestrator/outbox/write-back | Not started | Layer 5 |
