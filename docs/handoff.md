@@ -92,3 +92,21 @@ Check with:
 pm run lint && npm run typecheck && npm test (passing). Read docs/review-layers-1-4.md before Layer 5.
 Not done: Layer 5 orchestrator/outbox/lock/tick; remaining Layer 4 high-risk fixes (ADDRESS_ISSUE trap, negation, today-slot-over, confirm-conflict, stale-pincode binding, capability gating).
 Questions: Confirm outbox action naming (ddress_update vs ddress, payment_mode vs prepaid) and pincode-check control contract before Layer 5.
+
+## [layer 1-3 safety/blocker-1] backend -> main
+Changed:
+- Made PII/security fail-closed (lib/security.ts + tests): missing/invalid ENCRYPTION_KEY throws; no null-returning encrypt/hash.
+- Guarded sync DB PII persistence (lib/service/sync-db.ts + tests): throws when PII present but hash/encryption unavailable; never stores null PII on PII-bearing rows; no raw PII written.
+- Required ENCRYPTION_KEY in env schema (lib/env.ts + tests, reset helper for tests).
+- Prevented raw TMS API key use as default rate-limit tenant key (lib/tms/client.ts/types.ts + tests): default is sha256(apiKey), explicit tenantId/tenantKey supported.
+
+Check with:
+- 
+pm run typecheck && npm run lint && npm test
+
+Not done:
+- No data migration for old raw-key 	ms_calls tenant ids.
+- No other Layer 4/5 fixes from review (ADDRESS_ISSUE trap, negation, today-slot-over, etc.).
+
+Questions:
+- Confirm preferred explicit tenant id source for production TMS calls (env/config) vs relying on sha256(apiKey) default.

@@ -16,3 +16,5 @@ pm run typecheck,
 pm test, 
 pm run lint |
 | 2025-12-23 | OpenCode (GPT-5.2) | Parallel architect+reviewer+breaker hardening reviews | Consolidated review doc with go/no-go and ordered fixes | Did not start Layer 5; identified fail-closed PII/key and agent-core edge-case blockers | Review findings recorded in docs; lint/typecheck/tests passing |
+| 2025-12-23 | OpenCode (GPT-5.2) | Blocker-1 security fix (subagent backend) | Fail-closed ENCRYPTION_KEY/hash/encrypt, PII upsert guard, hashed TMS tenant rate-limit key | No migration for old raw-key rate-limit rows; env now requires ENCRYPTION_KEY | 
+pm run typecheck && npm run lint && npm test (65 tests) |
