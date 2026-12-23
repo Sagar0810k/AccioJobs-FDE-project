@@ -9,8 +9,8 @@ Source: main-agent checks + `architect` review (`ses_d5c5f97fcffeD8PwJfzUiZSY7I`
 - `npm test` PASS (14 files, 52 tests)
 
 ## Go / No-Go
-- **Layer 5: NO-GO (for now).** Core foundations exist, but safety/idempotency/orchestration guardrails are incomplete.
-- **Layer 4: not complete.** Usable as a pure rule engine slice; needs hardening before orchestration wiring.
+- **Layer 5: GO (with guardrails).** Blocker 1 (fail-closed PII/secrets, hashed tenant key) and Blocker 2 (core edge-case hardening) fixed; Layer 3/4 pilot-scope completed. Orchestrator must still implement DB lock/idempotent outbox/timeline/confirm-before-write as per PLAN.
+- **Layer 4: Pilot-scope complete.** Pure engine + tests + hardening + outbox mapping done; remaining gaps are minor (some legacy template copy quality, slot cutoff config, orchestrator contract enforcement).
 
 ## Top risks (consolidated)
 
@@ -59,3 +59,4 @@ Source: main-agent checks + `architect` review (`ses_d5c5f97fcffeD8PwJfzUiZSY7I`
 
 ## Not safe to claim yet
 - End-to-end rescue/write-back, eval routes, reminders, ops takeover, multilingual production-quality replies, PII-safe persistence under missing-key conditions.
+
