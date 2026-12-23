@@ -84,6 +84,46 @@ export function detectKeepIntent(text: string): boolean {
   return hasAny(t, [/\b(keep|still\s+want|want\s+it|deliver\s+it|continue|proceed)\b/i]);
 }
 
+const DATE_TOKEN_RE = /\b(today|tomorrow|kal|parso|aaj|day\s+after\s+tomorrow)\b|(?:कल|परसों|आज|நாளை|நாளைக்கு|இன்று)/i;
+const SLOT_TOKEN_RE = /\b(morning|afternoon|evening|subah|dopahar|shaam|sham)\b|(?:सुबह|दोपहर|शाम|காலை|மதியம்|மாலை)/i;
+const NEGATION_TOKEN_RE = /\b(not|no|nahi|nah|never|dont|don't|do\s+not|mat|nakko|nako)\b|(?:नहीं|இல்லை|வேண்டாம்)/i;
+
+function tokenIndexNear(haystack: string, needle: RegExp, maxDistance: number): boolean {
+  // simple proximity: check if negation appears within maxDistance tokens of the matched token
+  const tokens = haystack.split(/\s+/).filter(Boolean);
+  // any negation token within distance of any needle token
+  for (let i = 0; i < tokens.length; i++) {
+    const ti = tokens[i];
+    if (!ti || !needle.test(ti)) continue;
+    for (let j = 0; j < tokens.length; j++) {
+      const tj = tokens[j];
+      if (!tj || !NEGATION_TOKEN_RE.test(tj)) continue;
+      if (Math.abs(i - j) <= maxDistance) return true;
+    }
+  }
+  return false;
+}
+
+export function hasDateMention(text: string): boolean {
+  return DATE_TOKEN_RE.test(norm(text));
+}
+
+export function hasSlotMention(text: string): boolean {
+  return SLOT_TOKEN_RE.test(norm(text));
+}
+
+export function detectDateNegation(text: string): boolean {
+  const t = norm(text);
+  if (!DATE_TOKEN_RE.test(t) || !NEGATION_TOKEN_RE.test(t)) return false;
+  return tokenIndexNear(t, DATE_TOKEN_RE, 2);
+}
+
+export function detectSlotNegation(text: string): boolean {
+  const t = norm(text);
+  if (!SLOT_TOKEN_RE.test(t) || !NEGATION_TOKEN_RE.test(t)) return false;
+  return tokenIndexNear(t, SLOT_TOKEN_RE, 2);
+}
+
 export function hasActionableContent(text: string): boolean {
   const t = norm(text);
   if (detectSlot(text)) return true;

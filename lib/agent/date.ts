@@ -70,3 +70,33 @@ export function resolveDeliveryDate(input: { text: string; now: Date }): DateRes
   if (isSundayIst(date)) return { ok: false, reason: "sunday", suggestions: suggestionsFrom(nowIso) };
   return { ok: true, date, dayOffset: offset };
 }
+
+function istHour(now: Date): number {
+  const fmt = new Intl.DateTimeFormat("en-US", { timeZone: IST, hour: "2-digit", hour12: false });
+  const parts = fmt.formatToParts(now);
+  const h = parts.find((p) => p.type === "hour")?.value ?? "0";
+  const n = Number(h);
+  return Number.isFinite(n) ? (n === 24 ? 0 : n) : 0;
+}
+
+const SLOT_END_HOUR_IST: Record<string, number> = {
+  morning: 12,
+  afternoon: 17,
+  evening: 20,
+};
+
+export function isSlotPastForDate(dateIso: string, slot: "morning" | "afternoon" | "evening", now: Date): boolean {
+  const todayIso = istDateISO(now);
+  if (dateIso < todayIso) return true;
+  if (dateIso > todayIso) return false;
+  const endHour = SLOT_END_HOUR_IST[slot] ?? 20;
+  return istHour(now) >= endHour;
+}
+
+export function nextValidSlotForDate(dateIso: string, now: Date): "morning" | "afternoon" | "evening" | null {
+  const slots: Array<"morning" | "afternoon" | "evening"> = ["morning", "afternoon", "evening"];
+  for (const s of slots) {
+    if (!isSlotPastForDate(dateIso, s, now)) return s;
+  }
+  return null;
+}

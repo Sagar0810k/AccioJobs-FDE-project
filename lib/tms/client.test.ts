@@ -292,7 +292,7 @@ describe("createTmsClient", () => {
       res.end();
     });
 
-    const take = vi.fn(async () => 0);
+    const take = vi.fn(async (_tenantId: string) => 0);
     const client = createTmsClient({
       baseUrl: fake.url,
       apiKey: "super-secret-api-key",
@@ -304,7 +304,7 @@ describe("createTmsClient", () => {
     try {
       await client.checkPincode("560001");
       expect(take).toHaveBeenCalledTimes(1);
-      const usedKey = take.mock.calls[0]?.[0] as string;
+      const usedKey = String(take.mock.calls[0]?.[0] ?? "");
       expect(usedKey).toBeTruthy();
       expect(usedKey).not.toBe("super-secret-api-key");
       expect(usedKey).toMatch(/^[a-f0-9]{64}$/);
@@ -328,7 +328,7 @@ describe("createTmsClient", () => {
       res.end();
     });
 
-    const take = vi.fn(async () => 0);
+    const take = vi.fn(async (_tenantId: string) => 0);
     const client = createTmsClient({
       baseUrl: fake.url,
       apiKey: "super-secret-api-key",

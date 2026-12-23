@@ -110,3 +110,20 @@ Not done:
 
 Questions:
 - Confirm preferred explicit tenant id source for production TMS calls (env/config) vs relying on sha256(apiKey) default.
+
+## [layer 4/blocker-2] backend -> main
+Changed:
+- Fixed Layer 4 core blockers in lib/agent/*: ADDRESS_ISSUE trap guard, negated date/slot detection, today-slot-over IST guard, confirm-conflict handling (no wrong old-slot write), pincodeCheck.pincode binding/stale-result protection, capability gating for prepaid/rto/address_update, template-driven touched replies. Added blocker tests.
+- Fixed unrelated typecheck break in lib/tms/client.test.ts mock typing.
+
+Check with:
+- 
+pm run typecheck && npm run lint && npm test
+
+Not done:
+- Orchestrator/outbox/lock/tick (Layer 5) still missing.
+- Some non-touched replies still hardcoded English; reattempt capability not gated; slot-over cutoffs are fixed defaults (12/17/20 IST).
+- Real TMS contract verification and eval routes.
+
+Questions:
+- Confirm slot-over cutoffs (12/17/20 IST) and whether reattempt should be capability-gated.

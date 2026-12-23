@@ -55,3 +55,15 @@ export function parseAddressParts(text: string): AddressParts {
 export function isAddressComplete(parts: AddressParts): boolean {
   return Boolean(parts.line1 && parts.landmark && parts.pincode && /^\d{6}$/.test(parts.pincode));
 }
+
+const LANDMARK_MARKER_RE = /(near|landmark|ke\s+paas|पास|के\s+पास|அருகில்)\s*[:\-]?\s*/i;
+const ADDRESS_FRAGMENT_RE = /\b(house|flat|road|street|sector|block|plot|tower|floor|apartment|apt|bldg|building|lane|nagar|colony|gali|marg|village|area|phase|room|shop|office|no\.|opp|opposite|behind|beside)\b|#\s*\d|\b\d+\s*\/\s*\d+\b/i;
+
+export function looksLikeAddressText(text: string): boolean {
+  const raw = text.trim();
+  if (!raw) return false;
+  if (extractPincode(raw)) return true;
+  if (LANDMARK_MARKER_RE.test(raw)) return true;
+  if (ADDRESS_FRAGMENT_RE.test(raw)) return true;
+  return false;
+}
