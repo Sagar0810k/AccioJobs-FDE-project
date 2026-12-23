@@ -1,0 +1,72 @@
+import { getPool } from "@/lib/db";
+import { encryptJson, hmacSha256 } from "@/lib/security";
+import type { ShipmentUpsert } from "./sync";
+
+export async function getSyncCursor(tenantId: string): Promise<number> {
+  const pool = getPool();
+  const res = await pool.query<{ ndr_page: number }>(
+    `insert into sync_state (tenant_id, ndr_page)
+     values ($1, 1)
+     on conflict (tenant_id) do update set tenant_id = excluded.tenant_id
+     returning ndr_page`,
+    [tenantId],
+  );
+  return res.rows[0]?.ndr_page ?? 1;
+}
+
+export async function setSyncCursor(tenantId: string, page: number): Promise<void> {
+  const pool = getPool();
+  await pool.query(
+    `insert into sync_state (tenant_id, ndr_page, updated_at)
+     values ($1, $2, now())
+     on conflict (tenant_id) do update set ndr_page = excluded.ndr_page, updated_at = now()`,
+    [tenantId, page],
+  );
+}
+
+export async function upsertShipment(row: ShipmentUpsert): Promise<void> {
+  const pool = getPool();
+  const phoneHash = row.phone ? hmacSha256(row.phone) : null;
+  const customerEncrypted = row.customerName || row.phone || row.addressLine1
+    ? encryptJson({
+        name: row.customerName,
+        phone: row.phone,
+        addressLine1: row.addressLine1,
+        preferredLanguage: row.preferredLanguage,
+      })
+    : null;
+
+  await pool.query(
+    `insert into shipments (
+      tenant_id, awb, ndr_id, brand, reason_code, attempt_no, payment_mode, cod_amount,
+      city, pincode, customer_encrypted, phone_hash, attempted_at
+    ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+    on conflict (tenant_id, awb) do update set
+      ndr_id = excluded.ndr_id,
+      brand = excluded.brand,
+      reason_code = excluded.reason_code,
+      attempt_no = excluded.attempt_no,
+      payment_mode = excluded.payment_mode,
+      cod_amount = excluded.cod_amount,
+      city = excluded.city,
+      pincode = excluded.pincode,
+      customer_encrypted = coalesce(excluded.customer_encrypted, shipments.customer_encrypted),
+      phone_hash = coalesce(excluded.phone_hash, shipments.phone_hash),
+      attempted_at = excluded.attempted_at`,
+    [
+      row.tenantId,
+      row.awb,
+      row.ndrId,
+      row.brand,
+      row.reasonCode,
+      row.attemptNo,
+      row.paymentMode,
+      row.codAmount,
+      row.city,
+      row.pincode,
+      customerEncrypted,
+      phoneHash,
+      row.attemptedAt,
+    ],
+  );
+}
