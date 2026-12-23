@@ -1,0 +1,100 @@
+﻿import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { getEnv, getPool, createTmsClient, createDbRateLimiter, runSyncRuntime, processOutboxBatch } = vi.hoisted(() => ({
+  getEnv: vi.fn(),
+  getPool: vi.fn(),
+  createTmsClient: vi.fn(),
+  createDbRateLimiter: vi.fn(),
+  runSyncRuntime: vi.fn(),
+  processOutboxBatch: vi.fn(),
+}));
+
+vi.mock("@/lib/env", () => ({ getEnv }));
+vi.mock("@/lib/db", () => ({ getPool }));
+vi.mock("@/lib/tms/client", () => ({ createTmsClient }));
+vi.mock("@/lib/tms/rate-limit", () => ({ createDbRateLimiter }));
+vi.mock("./sync-runtime", () => ({ runSyncRuntime }));
+vi.mock("./orchestrator", () => ({ processOutboxBatch }));
+
+import { createHash } from "node:crypto";
+import { runTick } from "./tick";
+
+describe("runTick", () => {
+  beforeEach(() => {
+    getEnv.mockReset();
+    getPool.mockReset();
+    createTmsClient.mockReset();
+    createDbRateLimiter.mockReset();
+    runSyncRuntime.mockReset();
+    processOutboxBatch.mockReset();
+  });
+
+  it("uses env key by default and scopes sync+outbox to same tenant", async () => {
+    getEnv.mockReturnValue({ DATABASE_URL: "postgres://example", TMS_BASE_URL: "https://tms.example", TMS_API_KEY: "secret-key" });
+    const limiter = { take: vi.fn() };
+    createDbRateLimiter.mockReturnValue(limiter);
+    const client = { reattempt: vi.fn() };
+    createTmsClient.mockReturnValue(client);
+    const db = { query: vi.fn() };
+    getPool.mockReturnValue(db);
+    runSyncRuntime.mockResolvedValue({ pagesProcessed: 1, upserted: 2, nextPage: null });
+    processOutboxBatch.mockResolvedValue({ claimed: 1, done: 1, retryScheduled: 0, failed: 0 });
+
+    const res = await runTick({ perPage: 10, maxPages: 1, outboxLimit: 5, now: new Date("2025-12-23T10:00:00Z") });
+
+    const expectedTenant = createHash("sha256").update("secret-key").digest("hex");
+    expect(runSyncRuntime).toHaveBeenCalledWith({
+      perPage: 10,
+      maxPages: 1,
+      apiKey: "secret-key",
+      tenantId: expectedTenant,
+      tmsClient: undefined,
+    });
+    expect(createTmsClient).toHaveBeenCalledWith({
+      baseUrl: "https://tms.example",
+      apiKey: "secret-key",
+      tenantId: expectedTenant,
+      limiter,
+    });
+    expect(processOutboxBatch).toHaveBeenCalledWith({
+      limit: 5,
+      now: new Date("2025-12-23T10:00:00Z"),
+      db,
+      tmsClient: client,
+    });
+    expect(res.sync.upserted).toBe(2);
+  });
+
+  it("supports per-request apiKey injection (no env TMS_API_KEY)", async () => {
+    getEnv.mockReturnValue({ DATABASE_URL: "postgres://example", TMS_BASE_URL: "https://tms.example" });
+    const limiter = { take: vi.fn() };
+    createDbRateLimiter.mockReturnValue(limiter);
+    const client = { reattempt: vi.fn() };
+    createTmsClient.mockReturnValue(client);
+    const db = { query: vi.fn() };
+    getPool.mockReturnValue(db);
+    runSyncRuntime.mockResolvedValue({ pagesProcessed: 0, upserted: 0, nextPage: null });
+    processOutboxBatch.mockResolvedValue({ claimed: 0, done: 0, retryScheduled: 0, failed: 0 });
+
+    await runTick({ apiKey: "eval-key", outboxLimit: 2 });
+
+    const expectedTenant = createHash("sha256").update("eval-key").digest("hex");
+    expect(runSyncRuntime).toHaveBeenCalledWith(expect.objectContaining({ apiKey: "eval-key", tenantId: expectedTenant }));
+    expect(createTmsClient).toHaveBeenCalledWith(expect.objectContaining({ apiKey: "eval-key", tenantId: expectedTenant }));
+  });
+
+  it("supports injected tmsClient+tenantId without constructing a new client", async () => {
+    getEnv.mockReturnValue({ DATABASE_URL: "postgres://example", TMS_BASE_URL: "https://tms.example" });
+    const injected = { reattempt: vi.fn() } as unknown as import("@/lib/tms/client").TmsClient;
+    const db = { query: vi.fn() };
+    getPool.mockReturnValue(db);
+    runSyncRuntime.mockResolvedValue({ pagesProcessed: 0, upserted: 0, nextPage: null });
+    processOutboxBatch.mockResolvedValue({ claimed: 0, done: 0, retryScheduled: 0, failed: 0 });
+
+    await runTick({ tmsClient: injected, tenantId: "tenant_explicit", outboxLimit: 1 });
+
+    expect(createTmsClient).not.toHaveBeenCalled();
+    expect(runSyncRuntime).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "tenant_explicit", tmsClient: injected }));
+    expect(processOutboxBatch).toHaveBeenCalledWith(expect.objectContaining({ tmsClient: injected, db }));
+  });
+});

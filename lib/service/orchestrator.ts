@@ -5,6 +5,7 @@ import {
   type AgentAction,
   type AgentState,
   type ConversationStateName,
+  type PincodeCheck,
 } from "@/lib/agent/engine";
 import type { Language } from "@/lib/agent/language";
 import { t } from "@/lib/agent/templates";
@@ -67,6 +68,8 @@ export type HandleInboundInput = {
   now: Date;
   db?: Db;
   tmsClient?: TmsClient | null;
+  /** Optional precomputed pincode serviceability check (bound to a pincode). */
+  pincodeCheck?: PincodeCheck;
   leaseMs?: number;
 };
 
@@ -79,6 +82,10 @@ export type HandleInboundResult = {
   busy?: boolean;
   handoffReason?: string;
   error?: string;
+  /** True when engine needs a pincode serviceability check and none was resolved. No TMS write performed. */
+  pincodeCheckRequired?: boolean;
+  /** Pincode that needs serviceability check (when pincodeCheckRequired is true). */
+  pincode?: string;
 };
 
 type ShipmentContext = {
@@ -164,6 +171,18 @@ async function insertOutboundMessages(
       [input.conversationId, body, JSON.stringify(input.meta ?? {})],
     );
   }
+}
+
+function normalizePincodeCheckResult(pincode: string, value: unknown): PincodeCheck | null {
+  if (!value || typeof value !== "object") return null;
+  const rec = value as Record<string, unknown>;
+  if (typeof rec.serviceable === "boolean") return { serviceable: rec.serviceable, pincode };
+  const data = rec.data;
+  if (data && typeof data === "object") {
+    const d = data as Record<string, unknown>;
+    if (typeof d.serviceable === "boolean") return { serviceable: d.serviceable, pincode };
+  }
+  return null;
 }
 
 async function resolveConversation(db: Pick<Pool, "query">, input: HandleInboundInput): Promise<ConversationRow | null> {
@@ -292,13 +311,82 @@ export async function handleInboundMessage(input: HandleInboundInput): Promise<H
 
     // Run pure engine.
     const engineInputState = toAgentState(leased);
-    const engineOut = handleMessage({
+    let engineOut = handleMessage({
       state: engineInputState,
       message: input.message,
       now: input.now,
       reasonCode,
       mode: leased.mode === "human" ? "human" : "bot",
+      pincodeCheck: input.pincodeCheck ?? null,
     });
+
+    // Pincode check control: resolve server-side when possible, else return structured "required".
+    if (engineOut.control?.type === "check_pincode") {
+      const pincode = typeof engineOut.state.context.pincode === "string" ? engineOut.state.context.pincode : null;
+      if (pincode) {
+        let resolved: PincodeCheck | null = null;
+        // If caller already supplied a matching check, use it.
+        if (input.pincodeCheck && typeof input.pincodeCheck.serviceable === "boolean") {
+          const bound = input.pincodeCheck.pincode;
+          if (!bound || bound === pincode) {
+            resolved = { serviceable: input.pincodeCheck.serviceable, pincode };
+          }
+        }
+        if (!resolved && input.tmsClient) {
+          try {
+            const raw = await input.tmsClient.checkPincode(pincode);
+            resolved = normalizePincodeCheckResult(pincode, raw);
+          } catch {
+            // Fail closed: no address write without a known serviceability result.
+            resolved = null;
+          }
+        }
+        if (resolved) {
+          engineOut = handleMessage({
+            state: engineInputState,
+            message: input.message,
+            now: input.now,
+            reasonCode,
+            mode: leased.mode === "human" ? "human" : "bot",
+            pincodeCheck: resolved,
+          });
+          // Defensive: never loop; if still unresolved, fall through to "required" handling below.
+          if (engineOut.control?.type === "check_pincode") {
+            resolved = null;
+          }
+        }
+        if (!resolved) {
+          // Cannot resolve now. Persist captured address context/state, no TMS write.
+          const safeReplies = engineOut.replies.length > 0 ? engineOut.replies : [t(engineOut.state.language, "handoff")];
+          await withTx(db, async (tx) => {
+            await appendEvent(tx, { tenantId: leased.tenant_id, awb: leased.awb, conversationId: leased.id, type: "inbound", detail: { message_id: inbound.row.id } });
+            await appendEvent(tx, { tenantId: leased.tenant_id, awb: leased.awb, conversationId: leased.id, type: "pincode_check_required", detail: { pincode } });
+            await updateConversationState(tx, {
+              conversationId: leased.id,
+              state: "AWAIT_DETAILS",
+              mode: "bot",
+              language: engineOut.state.language,
+              context: engineOut.state.context as unknown as Record<string, unknown>,
+              attempts: engineOut.state.attempts,
+              handoffReason: null,
+              lastInboundAt: input.now,
+            });
+          });
+          await insertOutboundMessages(db, { conversationId: leased.id, replies: safeReplies, meta: { kind: "pincode_check_required", pincode } });
+          return { ok: true, conversationId: leased.id, state: "AWAIT_DETAILS", replies: safeReplies, pincodeCheckRequired: true, pincode };
+        }
+      } else {
+        // Engine asked for pincode check but no pincode in context - fail closed.
+        await withTx(db, async (tx) => {
+          await appendEvent(tx, { tenantId: leased.tenant_id, awb: leased.awb, conversationId: leased.id, type: "inbound", detail: { message_id: inbound.row.id } });
+          await appendEvent(tx, { tenantId: leased.tenant_id, awb: leased.awb, conversationId: leased.id, type: "decision", detail: { reason: "pincode_check_missing_pincode" } });
+          await updateConversationState(tx, { conversationId: leased.id, state: "HANDOFF", mode: "bot", handoffReason: "pincode_check_missing_pincode", context: engineOut.state.context as unknown as Record<string, unknown>, attempts: engineOut.state.attempts, lastInboundAt: input.now });
+        });
+        const replies = [safeTerminalErrorReply(engineOut.state.language)];
+        await insertOutboundMessages(db, { conversationId: leased.id, replies, meta: { kind: "handoff" } });
+        return { ok: true, conversationId: leased.id, state: "HANDOFF", replies, handoffReason: "pincode_check_missing_pincode" };
+      }
+    }
 
     // If terminal or human-mode no-op, just persist inbound event and keep state.
     if (engineOut.replies.length === 0 && engineOut.actions.length === 0) {

@@ -321,5 +321,90 @@ describeDb("orchestrator (requires DATABASE_URL + migrations)", () => {
     const msgs = await pool.query<{ id: number }>("select id from messages where conversation_id=$1 and sender='bot'", [seeded.conversationId]);
     expect(msgs.rows.length).toBe(0);
   });
+
+  it("resolves pincode-check control server-side and re-enters engine (no address write without check)", async () => {
+    const suffix = `pin_${Date.now()}_${Math.random().toString(16).slice(2)}`;
+    const tenantId = `t_${suffix}`;
+    const awb = `awb_${suffix}`;
+    const ndrId = `ndr_${suffix}`;
+    await pool.query("insert into tenants (id, key_encrypted) values ($1,$2) on conflict (id) do nothing", [tenantId, "enc_test_marker"]);
+    await pool.query(
+      `insert into shipments (tenant_id, awb, ndr_id, reason_code, city, payment_mode)
+       values ($1,$2,$3,$4,$5,$6)
+       on conflict (tenant_id, awb) do nothing`,
+      [tenantId, awb, ndrId, "ADDRESS_ISSUE", "Delhi", "COD"],
+    );
+    const conv = (await pool.query(
+      `insert into conversations (public_token, tenant_id, awb, ndr_id, state, mode, context, attempts, language)
+       values ($1,$2,$3,$4,'AWAIT_INTENT','bot','{}'::jsonb,0,'en')
+       returning id`,
+      [`tok_${suffix}`, tenantId, awb, ndrId],
+    )).rows[0];
+
+    const tms = {
+      checkPincode: vi.fn().mockResolvedValue({ pincode: "560001", serviceable: true }),
+      updateAddress: vi.fn().mockResolvedValue({ ok: true }),
+    } as unknown as import('@/lib/tms/client').TmsClient;
+
+    const res = await handleInboundMessage({
+      conversationId: conv.id,
+      clientId: "c_pin",
+      message: "House 12, MG Road near City Mall 560001",
+      now: new Date("2025-12-23T10:00:00Z"),
+      db: pool,
+      tmsClient: tms,
+    });
+
+    expect(res.ok).toBe(true);
+    expect(res.state).toBe("AWAIT_CONFIRM");
+    expect(res.replies.join(" ").toLowerCase()).toMatch(/confirm/);
+    expect((tms as unknown as { checkPincode: ReturnType<typeof vi.fn> }).checkPincode).toHaveBeenCalledWith("560001");
+    expect((tms as unknown as { updateAddress: ReturnType<typeof vi.fn> }).updateAddress).not.toHaveBeenCalled();
+
+    const convRow = await pool.query("select state, context from conversations where id=$1", [conv.id]);
+    expect(convRow.rows[0]?.state).toBe("AWAIT_CONFIRM");
+    expect(convRow.rows[0]?.context?.pincode).toBe("560001");
+    expect(convRow.rows[0]?.context?.actionType).toBe("address_update");
+  });
+
+  it("returns structured pincodeCheckRequired when no tmsClient is available (no TMS write)", async () => {
+    const suffix = `pinreq_${Date.now()}_${Math.random().toString(16).slice(2)}`;
+    const tenantId = `t_${suffix}`;
+    const awb = `awb_${suffix}`;
+    const ndrId = `ndr_${suffix}`;
+    await pool.query("insert into tenants (id, key_encrypted) values ($1,$2) on conflict (id) do nothing", [tenantId, "enc_test_marker"]);
+    await pool.query(
+      `insert into shipments (tenant_id, awb, ndr_id, reason_code, city, payment_mode)
+       values ($1,$2,$3,$4,$5,$6)
+       on conflict (tenant_id, awb) do nothing`,
+      [tenantId, awb, ndrId, "ADDRESS_ISSUE", "Delhi", "COD"],
+    );
+    const conv = (await pool.query(
+      `insert into conversations (public_token, tenant_id, awb, ndr_id, state, mode, context, attempts, language)
+       values ($1,$2,$3,$4,'AWAIT_INTENT','bot','{}'::jsonb,0,'en')
+       returning id`,
+      [`tok_${suffix}`, tenantId, awb, ndrId],
+    )).rows[0];
+
+    const res = await handleInboundMessage({
+      conversationId: conv.id,
+      clientId: "c_pinreq",
+      message: "House 12, MG Road near City Mall 560001",
+      now: new Date("2025-12-23T10:00:00Z"),
+      db: pool,
+      tmsClient: null,
+    });
+
+    expect(res.ok).toBe(true);
+    expect(res.pincodeCheckRequired).toBe(true);
+    expect(res.pincode).toBe("560001");
+    expect(res.state).toBe("AWAIT_DETAILS");
+    expect(res.replies.length).toBeGreaterThan(0);
+
+    const convRow = await pool.query("select state, context from conversations where id=$1", [conv.id]);
+    expect(convRow.rows[0]?.state).toBe("AWAIT_DETAILS");
+    expect(convRow.rows[0]?.context?.pincode).toBe("560001");
+    expect(convRow.rows[0]?.context?.line1).toBeTruthy();
+  });
 });
 

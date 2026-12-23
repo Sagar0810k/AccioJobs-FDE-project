@@ -1,46 +1,74 @@
-﻿import { createHash } from "node:crypto";
-import { getEnv } from "@/lib/env";
+﻿import { getEnv } from "@/lib/env";
 import { getPool } from "@/lib/db";
-import { createTmsClient } from "@/lib/tms/client";
+import type { Pool } from "pg";
+import { createTmsClient, type TmsClient } from "@/lib/tms/client";
 import { createDbRateLimiter } from "@/lib/tms/rate-limit";
 import { runSyncRuntime } from "./sync-runtime";
 import { processOutboxBatch } from "./orchestrator";
+import { tenantIdFromApiKey } from "./tms-runtime";
 
 export type TickResult = {
   sync: { pagesProcessed: number; upserted: number; nextPage: number | null };
   outbox: { claimed: number; done: number; retryScheduled: number; failed: number };
 };
 
-/**
- * Server-only tick: bounded sync + bounded outbox drain. No PII/secrets in result.
- */
-export async function runTick(options?: {
+export type TickOptions = {
   perPage?: number;
   maxPages?: number;
   outboxLimit?: number;
   now?: Date;
-}): Promise<TickResult> {
+  /** Per-request API key (e.g. eval). When omitted, falls back to env TMS_API_KEY. */
+  apiKey?: string;
+  /** Precomputed tenant id; derived from apiKey when omitted. */
+  tenantId?: string;
+  /** Injected TMS client (skips env-key/client construction). */
+  tmsClient?: TmsClient;
+  /** Optional DB pool (tests/future). */
+  db?: Pool;
+};
+
+/**
+ * Server-only tick: bounded sync + bounded outbox drain. No PII/secrets in result.
+ */
+export async function runTick(options?: TickOptions): Promise<TickResult> {
   const env = getEnv();
-  const apiKey = env.TMS_API_KEY;
-  if (!apiKey) throw new Error("TMS_API_KEY is not configured");
+  const apiKey = options?.apiKey ?? env.TMS_API_KEY;
+  if (!apiKey && !options?.tmsClient) throw new Error("TMS_API_KEY is not configured");
   if (!env.DATABASE_URL) throw new Error("DATABASE_URL is not configured");
 
-  const sync = await runSyncRuntime({ perPage: options?.perPage ?? 50, maxPages: options?.maxPages ?? 2 });
+  const tenantId = options?.tenantId ?? (apiKey ? tenantIdFromApiKey(apiKey) : null);
+  if (!tenantId) throw new Error("tenantId is required");
 
-  const tenantId = createHash("sha256").update(apiKey).digest("hex");
-  const client = createTmsClient({
-    baseUrl: env.TMS_BASE_URL,
-    apiKey,
+  const sync = await runSyncRuntime({
+    perPage: options?.perPage ?? 50,
+    maxPages: options?.maxPages ?? 2,
+    apiKey: apiKey ?? undefined,
     tenantId,
-    limiter: createDbRateLimiter(),
+    tmsClient: options?.tmsClient,
   });
+
+  const client =
+    options?.tmsClient ??
+    createTmsClient({
+      baseUrl: env.TMS_BASE_URL,
+      apiKey: apiKey!,
+      tenantId,
+      limiter: createDbRateLimiter(),
+    });
 
   const outbox = await processOutboxBatch({
     limit: options?.outboxLimit ?? 25,
     now: options?.now ?? new Date(),
-    db: getPool(),
+    db: options?.db ?? getPool(),
     tmsClient: client,
   });
 
   return { sync, outbox };
+}
+
+/** Explicit per-tenant tick entrypoint (for eval/future routes). */
+export async function runTickForTenant(
+  options: TickOptions & { apiKey: string },
+): Promise<TickResult> {
+  return runTick(options);
 }

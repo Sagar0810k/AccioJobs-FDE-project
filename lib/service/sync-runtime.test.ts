@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+﻿import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { getEnv, createTmsClient, createDbRateLimiter, ensureTenant, getSyncCursor, setSyncCursor, upsertShipment, syncNdrs } =
   vi.hoisted(() => ({
@@ -90,5 +90,56 @@ describe("runSyncRuntime", () => {
     getEnv.mockReturnValue({ TMS_API_KEY: "k", TMS_BASE_URL: "https://tms.example" });
     await expect(runSyncRuntime()).rejects.toThrow(/DATABASE_URL/);
     expect(syncNdrs).not.toHaveBeenCalled();
+  });
+
+  it("supports per-request apiKey (no env TMS_API_KEY) and scopes tenant", async () => {
+    getEnv.mockReturnValue({
+      DATABASE_URL: "postgres://example",
+      TMS_BASE_URL: "https://tms.example",
+      // TMS_API_KEY intentionally missing
+    });
+    const limiter = { take: vi.fn() };
+    createDbRateLimiter.mockReturnValue(limiter);
+    const listNdrs = vi.fn();
+    createTmsClient.mockReturnValue({ listNdrs });
+    ensureTenant.mockResolvedValue(undefined);
+    syncNdrs.mockResolvedValue({ page: 1, pagesProcessed: 1, upserted: 2, nextPage: null });
+
+    const result = await runSyncRuntime({ perPage: 10, maxPages: 1, apiKey: "eval-key" });
+
+    const expectedTenant = createHash("sha256").update("eval-key").digest("hex");
+    expect(ensureTenant).toHaveBeenCalledWith(expectedTenant);
+    expect(createTmsClient).toHaveBeenCalledWith({
+      baseUrl: "https://tms.example",
+      apiKey: "eval-key",
+      tenantId: expectedTenant,
+      limiter,
+    });
+    const deps = syncNdrs.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(deps.tenantId).toBe(expectedTenant);
+    expect(result).toEqual({ pagesProcessed: 1, upserted: 2, nextPage: null });
+  });
+
+  it("supports injected tmsClient+tenantId (no env key, no client construction)", async () => {
+    getEnv.mockReturnValue({
+      DATABASE_URL: "postgres://example",
+      TMS_BASE_URL: "https://tms.example",
+      // no TMS_API_KEY
+    });
+    const injected = { listNdrs: vi.fn() };
+    ensureTenant.mockResolvedValue(undefined);
+    syncNdrs.mockResolvedValue({ page: 1, pagesProcessed: 0, upserted: 0, nextPage: null });
+
+    const result = await runSyncRuntime({
+      tmsClient: injected as unknown as import("@/lib/tms/client").TmsClient,
+      tenantId: "tenant_explicit",
+      maxPages: 1,
+    });
+
+    expect(ensureTenant).toHaveBeenCalledWith("tenant_explicit");
+    expect(createTmsClient).not.toHaveBeenCalled();
+    const deps = syncNdrs.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(deps.tenantId).toBe("tenant_explicit");
+    expect(result).toEqual({ pagesProcessed: 0, upserted: 0, nextPage: null });
   });
 });
