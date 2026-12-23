@@ -20,7 +20,8 @@ Chat-based NDR (non-delivery report) rescue system: reach customers quickly, con
 - Architecture: [`ARCHITECTURE.md`](./ARCHITECTURE.md)
 - Discovery: [`docs/discovery.md`](./docs/discovery.md)
 - AI usage log: [`docs/ai-usage-log.md`](./docs/ai-usage-log.md)
-- Handoff log: [`docs/handoff.md`](./docs/handoff.md)
+- Handoff log: [docs/handoff.md](./docs/handoff.md)
+- Layer 1-4 review: [docs/review-layers-1-4.md](./docs/review-layers-1-4.md)
 
 ## System Diagram (Mermaid)
 
@@ -182,6 +183,7 @@ See [`docs/ai-usage-log.md`](./docs/ai-usage-log.md).
 - Idempotent writes only (same intent => same idempotency key).
 - Rules first; model output is untrusted structured data.
 - No false promises (refunds/discounts/free delivery/exact time).
+
 
 
 

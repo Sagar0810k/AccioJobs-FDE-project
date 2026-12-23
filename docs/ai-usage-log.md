@@ -15,3 +15,4 @@ Track meaningful AI assistance during the build (what was asked, what was kept/c
 pm run typecheck, 
 pm test, 
 pm run lint |
+| 2025-12-23 | OpenCode (GPT-5.2) | Parallel architect+reviewer+breaker hardening reviews | Consolidated review doc with go/no-go and ordered fixes | Did not start Layer 5; identified fail-closed PII/key and agent-core edge-case blockers | Review findings recorded in docs; lint/typecheck/tests passing |

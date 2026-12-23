@@ -85,3 +85,10 @@ Not done:
 Questions:
 - Confirm RTO action shape is acceptable to orchestrator/TMS layer (kind:"rto", reason:"customer_refused_confirmed").
 - For pincode city mismatch, should pincodeCheck gain cityMatch or should orchestrator handoff before calling core?
+
+## [layer 4 review] reviewer/architect/breaker -> main
+Changed: Consolidated scalability/safety/bug review into docs/review-layers-1-4.md.
+Check with: 
+pm run lint && npm run typecheck && npm test (passing). Read docs/review-layers-1-4.md before Layer 5.
+Not done: Layer 5 orchestrator/outbox/lock/tick; remaining Layer 4 high-risk fixes (ADDRESS_ISSUE trap, negation, today-slot-over, confirm-conflict, stale-pincode binding, capability gating).
+Questions: Confirm outbox action naming (ddress_update vs ddress, payment_mode vs prepaid) and pincode-check control contract before Layer 5.
