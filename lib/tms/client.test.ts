@@ -292,7 +292,10 @@ describe("createTmsClient", () => {
       res.end();
     });
 
-    const take = vi.fn(async (_tenantId: string) => 0);
+    const take = vi.fn(async (tenantId: string) => {
+      void tenantId;
+      return 0;
+    });
     const client = createTmsClient({
       baseUrl: fake.url,
       apiKey: "super-secret-api-key",
@@ -328,7 +331,10 @@ describe("createTmsClient", () => {
       res.end();
     });
 
-    const take = vi.fn(async (_tenantId: string) => 0);
+    const take = vi.fn(async (tenantId: string) => {
+      void tenantId;
+      return 0;
+    });
     const client = createTmsClient({
       baseUrl: fake.url,
       apiKey: "super-secret-api-key",
