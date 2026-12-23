@@ -167,3 +167,10 @@ Not done:
 
 Questions:
 - Confirm cursor-reset-to-1 on no-next-page is preferred over "stay on last page" for this TMS pagination behavior (chose reset for safe idempotent rescan).
+
+## [layer 5 slices 1-4] backend -> main
+Changed: Added additive migration 004 (+ supabase copy) for outbox retry/claim/status-check/indexes and event conversation_id; added withTransaction(); added lib/service/outbox.ts (canonical JSON, idempotency key, action->TMS intent mapping, outbox insert/claim/mark retry/done/failed, retry backoff); added minimal lib/service/conversation-repo.ts (lookups/create/lease/message dedupe+reply replay/event/state/list). Added pure outbox unit tests + DB-gated outbox/repo integration tests (skip w/o DATABASE_URL). Applied migrations 001-004 locally.
+Check with: 
+pm run typecheck && npm run lint && npm test
+Not done: No orchestrator turn handler, no outbox worker execution against TMS, no tick wiring for outbox drain, no LLM, no UI/eval routes.
+Questions: Confirm address payload blocked when city missing vs sent as-is; confirm terminal-failure policy.

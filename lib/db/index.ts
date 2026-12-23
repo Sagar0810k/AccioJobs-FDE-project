@@ -1,4 +1,4 @@
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
 
 declare global {
   // eslint-disable-next-line no-var
@@ -33,5 +33,25 @@ export async function dbHealthcheck(): Promise<{ ok: boolean; error?: string }> 
   } catch (err) {
     const message = err instanceof Error ? err.message : "unknown error";
     return { ok: false, error: message };
+  }
+}
+
+export async function withTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  const pool = getPool();
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    const result = await fn(client);
+    await client.query("commit");
+    return result;
+  } catch (err) {
+    try {
+      await client.query("rollback");
+    } catch {
+      // ignore rollback error; original error is more useful
+    }
+    throw err;
+  } finally {
+    client.release();
   }
 }
