@@ -22,6 +22,42 @@ Chat-based NDR (non-delivery report) rescue system: reach customers quickly, con
 - AI usage log: [`docs/ai-usage-log.md`](./docs/ai-usage-log.md)
 - Handoff log: [`docs/handoff.md`](./docs/handoff.md)
 
+## System Diagram (Mermaid)
+
+```mermaid
+flowchart LR
+  TMS[TMS Sandbox\nNDR + Shipments API] -->|webhook / poll| APP[Next.js App]
+  APP -->|rules first| CORE[Pure Agent Core]
+  APP -->|ambiguous only| LLM[LLM\nstructured JSON]
+  APP --> DB[(Supabase Postgres)]
+  APP -->|idempotent write-back| TMS
+  CUST[Customer Chat /c/token] --> APP
+  OPS[Ops Console /ops] --> APP
+  APP --> OUTBOX[Outbox + Timeline]
+  OUTBOX --> DB
+```
+
+```mermaid
+sequenceDiagram
+  participant C as Customer
+  participant A as App API
+  participant S as Orchestrator
+  participant R as Rules/LLM
+  participant D as DB
+  participant T as TMS
+  C->>A: Message
+  A->>S: Validate + lock
+  S->>D: Save inbound
+  S->>R: Decide next step
+  R-->>S: Intent/state/actions
+  S->>D: Save state + outbox (txn)
+  S->>T: Write outcome (same idempotency key on retry)
+  T-->>S: Result
+  S->>D: Save result + reply
+  S-->>A: Reply
+  A-->>C: Bot response
+```
+
 ## Stack
 
 - Next.js 14 (App Router) + TypeScript (strict) + Tailwind
