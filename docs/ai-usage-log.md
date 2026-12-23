@@ -1,0 +1,10 @@
+# AI Usage Log
+
+Track meaningful AI assistance during the build (what was asked, what was kept/changed, and how it was verified).
+
+| Date | Tool | What I asked | What I kept | What I changed | How I checked |
+|---|---|---|---|---|---|
+| 2025-12-23 | OpenCode (GPT-5.2) | Read PLAN.md and summarize requirements | Plan summary and constraints as source of truth | N/A | Cross-checked against PLAN.md sections |
+| 2025-12-23 | OpenCode (GPT-5.2) | Create AGENTS.md and .opencode agent files from plan | Agent role definitions and working rules | Minor formatting/structure cleanup | Compared with PLAN.md §1 and §10 |
+| 2025-12-23 | OpenCode (GPT-5.2) | Scaffold Layer 1 (Next.js/TS/Tailwind/DB/health) | Project structure, env validation, DB migration, health route | Manual adjustments to keep scope minimal | `npm run typecheck`, `npm test`, `npm run build`, live `/api/health` |
+| 2025-12-23 | OpenCode (GPT-5.2) | Add Supabase setup helpers and docs | Supabase CLI/config/migration copy, SSR helper files, README/ARCHITECTURE/discovery drafts | Kept secrets out of git; docs marked partial status honestly | Typecheck/tests/build; DB migration + health endpoint verification |
