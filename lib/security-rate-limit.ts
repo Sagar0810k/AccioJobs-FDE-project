@@ -11,6 +11,15 @@ export function checkRateLimit(input: {
   const now = (input.now ?? new Date()).getTime();
   const limit = Math.max(1, Math.trunc(input.limit));
   const windowMs = Math.max(1000, Math.trunc(input.windowMs));
+
+  // Best-effort prune to avoid unbounded growth in long-lived processes.
+  if (buckets.size > 5000) {
+    for (const [k, v] of buckets) {
+      if (v.resetAt <= now) buckets.delete(k);
+    }
+    if (buckets.size > 5000) buckets.clear();
+  }
+
   const existing = buckets.get(input.key);
 
   if (!existing || existing.resetAt <= now) {

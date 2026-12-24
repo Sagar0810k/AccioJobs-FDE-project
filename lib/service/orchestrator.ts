@@ -804,14 +804,22 @@ export async function processOutboxBatch(input: {
   for (const row of claimed) {
     const tmsClient = await resolveTmsClientForOutboxRow(db, row, input.tmsClient);
     if (!tmsClient) {
-      const nextRetryAt = nextOutboxRetryAt(row.tries, input.now);
-      await markOutboxRetry(db, {
+      // Missing tenant credential is operator/config issue; don't spin forever.
+      await markOutboxFailedTerminal(db, {
         id: row.id,
         claimToken: row.claim_token,
         error: "missing_tenant_tms_client",
-        nextRetryAt,
       });
-      retryScheduled += 1;
+      const lang = await loadConversationLang(db, row.conversation_id);
+      await finalizeOutboxConversation(db, row, {
+        state: "HANDOFF",
+        handoffReason: "tms_pending",
+        reply: safeTeamConfirmReply(lang),
+        eventType: "tms_write_terminal_error_batch",
+        eventDetail: { reason: "missing_tenant_tms_client" },
+        now: input.now,
+      }).catch(() => {/* best effort */});
+      failed += 1;
       continue;
     }
 

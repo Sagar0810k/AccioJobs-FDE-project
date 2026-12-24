@@ -172,9 +172,12 @@ export async function startOrGetConversationForNdr(input: {
   }
 
   // Idempotent fast path: if this tenant already has a conversation for this AWB, return it
-  // without requiring TMS availability.
+  // without requiring TMS availability. Refresh stored key (same key hash => same tenant) so
+  // follow-up eval messages can execute TMS writes even if prior row was marker/missing.
   const existingByAwb = await getExistingEvalConversationByTenantAwb(db, { tenantId, awb });
   if (existingByAwb) {
+    await ensureTenant(tenantId);
+    await upsertTenantApiKey(tenantId, input.tmsApiKey);
     const messages = await getOpeningBotMessages(db, existingByAwb.id);
     return { conversationId: existingByAwb.id, messages };
   }

@@ -76,7 +76,7 @@ export async function processReminders(input: {
        and exists (
          select 1
          from shipments s_phone
-         where s_phone.tenant_id = c.tenant_id and s_phone.awb = c.awb and s_phone.phone_hash is not null
+         where s_phone.tenant_id = c.tenant_id and s_phone.awb = c.awb and s_phone.phone_hash is not null and s_phone.phone_hash <> ''
        )
        and not exists (
          select 1
@@ -156,7 +156,7 @@ async function claimAndSendReminderTx(
        and exists (
          select 1
          from shipments s_phone
-         where s_phone.tenant_id = c.tenant_id and s_phone.awb = c.awb and s_phone.phone_hash is not null
+         where s_phone.tenant_id = c.tenant_id and s_phone.awb = c.awb and s_phone.phone_hash is not null and s_phone.phone_hash <> ''
        )
        and not exists (
          select 1
@@ -178,7 +178,7 @@ async function claimAndSendReminderTx(
     await tx.query(`update conversations set locked_until = null where id = $1`, [row.id]);
     return "claimed_skipped";
   }
-  if (row.tenant_id && row.phone_hash) {
+  if (row.tenant_id && typeof row.phone_hash === "string" && row.phone_hash.trim()) {
     const opt = await tx.query(`select 1 from opt_outs where tenant_id = $1 and phone_hash = $2 limit 1`, [row.tenant_id, row.phone_hash]);
     if ((opt.rowCount ?? 0) > 0) {
       await tx.query(`insert into events (tenant_id, awb, conversation_id, type, detail) values ($1,$2,$3,$4,$5::jsonb)`, [row.tenant_id, row.awb, row.id, "reminder_skipped_opted_out", JSON.stringify({ reason: "opt_out_table" })]);
