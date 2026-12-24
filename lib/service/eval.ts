@@ -321,6 +321,7 @@ export type EvalMessageResult = {
 export async function handleEvalConversationMessage(input: {
   conversationId: string;
   text: string;
+  clientId?: string | null;
   now?: Date;
   db?: Pool;
 }): Promise<EvalMessageResult> {
@@ -348,6 +349,7 @@ export async function handleEvalConversationMessage(input: {
   const result = await handleInboundMessage({
     conversationId,
     message: input.text,
+    clientId: input.clientId ?? null,
     now: input.now ?? new Date(),
     db,
     tmsClient: tmsClient ?? null,

@@ -42,15 +42,21 @@ export async function POST(
 
   const rec = body && typeof body === "object" ? (body as Record<string, unknown>) : null;
   const text = typeof rec?.text === "string" ? rec.text : "";
+  const bodyClientId = typeof rec?.client_id === "string" && rec.client_id.trim() ? rec.client_id.trim() : null;
+  const headerClientId = request.headers.get("idempotency-key")?.trim() || request.headers.get("x-client-id")?.trim() || null;
+  const clientId = bodyClientId ?? headerClientId;
   if (!text.trim()) {
     return NextResponse.json({ ok: false, error: "invalid_request" }, { status: 400 });
   }
   if (text.length > 2000) {
     return NextResponse.json({ ok: false, error: "invalid_request" }, { status: 400 });
   }
+  if (clientId && clientId.length > 128) {
+    return NextResponse.json({ ok: false, error: "invalid_request" }, { status: 400 });
+  }
 
   try {
-    const result = await handleEvalConversationMessage({ conversationId: id, text });
+    const result = await handleEvalConversationMessage({ conversationId: id, text, clientId });
     return NextResponse.json({ messages: result.messages });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "";

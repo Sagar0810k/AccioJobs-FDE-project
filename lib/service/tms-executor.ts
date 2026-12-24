@@ -1,5 +1,5 @@
 ﻿import type { TmsClient } from "@/lib/tms/client";
-import type { OutboxRow } from "./outbox";
+import { decodeOutboxPayload, type OutboxRow } from "./outbox";
 
 export type TmsExecDisposition = "retryable_unknown" | "retryable_error" | "terminal_error";
 
@@ -58,7 +58,7 @@ export async function executeOutboxRow(client: TmsClient, row: OutboxRow): Promi
     return { ok: false, disposition: "terminal_error", reason: "missing_awb" };
   }
 
-  const payload = asRecord(row.payload);
+  const payload = decodeOutboxPayload(row.payload);
   const idempotencyKey = row.idempotency_key;
 
   try {

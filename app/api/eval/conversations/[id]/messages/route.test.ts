@@ -63,6 +63,7 @@ describe("POST /api/eval/conversations/[id]/messages", () => {
     expect(handleEvalConversationMessage).toHaveBeenCalledWith({
       conversationId: "conv-1",
       text: "tomorrow morning",
+      clientId: null,
     });
     expect(body).toEqual({ messages: [{ text: "Which day works for you?" }] });
   });

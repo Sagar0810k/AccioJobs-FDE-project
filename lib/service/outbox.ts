@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { actionToOutbox, type AgentAction } from "@/lib/agent/engine";
+import { decryptJson, encryptJson } from "@/lib/security";
 
 export type OutboxKind = "outcome" | "opt_out";
 export type OutboxActionName = "reattempt" | "address" | "prepaid" | "rto" | "opt_out";
@@ -114,6 +115,34 @@ export function agentActionToTmsIntent(
   }
 }
 
+function encodeOutboxPayload(payload: unknown): string {
+  // Encrypt sensitive payload at rest (address/pincode). Fallback to plaintext only if encryption fails.
+  try {
+    return canonicalJson({ __enc: encryptJson(payload) });
+  } catch {
+    return canonicalJson(payload);
+  }
+}
+
+export function decodeOutboxPayload(payload: unknown): Record<string, unknown> {
+  const rec = typeof payload === "object" && payload !== null && !Array.isArray(payload)
+    ? (payload as Record<string, unknown>)
+    : {};
+  const enc = rec.__enc;
+  if (typeof enc === "string" && enc) {
+    try {
+      const decoded = decryptJson<unknown>(enc);
+      if (typeof decoded === "object" && decoded !== null && !Array.isArray(decoded)) {
+        return decoded as Record<string, unknown>;
+      }
+      return {};
+    } catch {
+      return {};
+    }
+  }
+  return rec;
+}
+
 export async function insertOutboxIntent(
   db: DbQueryer,
   input: {
@@ -138,7 +167,7 @@ export async function insertOutboxIntent(
       input.conversationId,
       input.intent.kind,
       input.intent.action,
-      canonicalJson(input.intent.payload),
+      encodeOutboxPayload(input.intent.payload),
       input.idempotencyKey,
     ],
   );
