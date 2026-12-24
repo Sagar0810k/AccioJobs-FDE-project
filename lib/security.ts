@@ -38,3 +38,16 @@ export function encryptJson(value: unknown): string {
   const tag = cipher.getAuthTag();
   return Buffer.concat([iv, tag, ciphertext]).toString("base64");
 }
+
+export function decryptJson<T = unknown>(encoded: string): T {
+  const key = getKey();
+  const buf = Buffer.from(encoded, "base64");
+  if (buf.length < 12 + 16 + 1) throw new Error("Invalid encrypted payload");
+  const iv = buf.subarray(0, 12);
+  const tag = buf.subarray(12, 28);
+  const ciphertext = buf.subarray(28);
+  const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
+  decipher.setAuthTag(tag);
+  const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
+  return JSON.parse(plaintext) as T;
+}

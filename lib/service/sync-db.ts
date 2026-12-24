@@ -1,5 +1,5 @@
 ﻿import { getPool } from "@/lib/db";
-import { encryptJson, hmacSha256 } from "@/lib/security";
+import { decryptJson, encryptJson, hmacSha256 } from "@/lib/security";
 import type { ShipmentUpsert } from "./sync";
 
 export async function ensureTenant(tenantId: string): Promise<void> {
@@ -12,6 +12,34 @@ export async function ensureTenant(tenantId: string): Promise<void> {
      on conflict (id) do nothing`,
     [tenantId, keyEncrypted],
   );
+}
+
+export async function upsertTenantApiKey(tenantId: string, apiKey: string): Promise<void> {
+  const pool = getPool();
+  // Store encrypted (never raw). Enables eval hooks to execute TMS writes for the tenant.
+  const keyEncrypted = encryptJson({ apiKey });
+  await pool.query(
+    `insert into tenants (id, key_encrypted)
+     values ($1, $2)
+     on conflict (id) do update set key_encrypted = excluded.key_encrypted`,
+    [tenantId, keyEncrypted],
+  );
+}
+
+export async function getTenantApiKey(tenantId: string): Promise<string | null> {
+  const pool = getPool();
+  const res = await pool.query<{ key_encrypted: string }>(
+    `select key_encrypted from tenants where id = $1 limit 1`,
+    [tenantId],
+  );
+  const row = res.rows[0];
+  if (!row?.key_encrypted) return null;
+  try {
+    const decoded = decryptJson<{ apiKey?: unknown }>(row.key_encrypted);
+    return typeof decoded.apiKey === "string" && decoded.apiKey.trim() ? decoded.apiKey : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function getSyncCursor(tenantId: string): Promise<number> {

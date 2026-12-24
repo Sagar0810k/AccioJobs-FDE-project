@@ -194,3 +194,21 @@ Not done:
 
 Questions:
 - Confirm batch success reply should be generic safe confirm (current) vs reconstructed from action.
+
+## [layer 6] backend -> main
+Changed:
+- Added eval routes POST /api/eval/conversations and POST /api/eval/conversations/{id}/messages (exact shapes) behind ENABLE_EVAL_HOOKS.
+- Added lib/service/eval.ts to load NDR by AWB from TMS using supplied key, start/get same conversation for same NDR, and dispatch messages via orchestrator.
+- Added encrypted tenant key store/read helpers (decryptJson, sync-db tenant key helpers) for follow-up eval messages.
+- Added route/service tests.
+
+Check with:
+- 
+pm run typecheck && npm run lint && npm test && npm run build
+- Live: set ENABLE_EVAL_HOOKS=true, call start twice (same conversation), send message and confirm TMS write before reply.
+
+Not done:
+- Live sandbox E2E in this env.
+- Eval rate limit.
+Questions:
+- None blocking.

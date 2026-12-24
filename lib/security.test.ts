@@ -1,5 +1,5 @@
 ﻿import { afterEach, describe, expect, it } from "vitest";
-import { encryptJson, hmacSha256 } from "./security";
+import { decryptJson, encryptJson, hmacSha256 } from "./security";
 
 const ORIGINAL_KEY = process.env.ENCRYPTION_KEY;
 
@@ -42,5 +42,12 @@ describe("security (fail-closed)", () => {
     expect(a).not.toBe(b);
     // Valid base64
     expect(Buffer.from(a as string, "base64").toString("base64")).toBe(a);
+  });
+
+  it("decryptJson round-trips encrypted payload", () => {
+    process.env.ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
+    const payload = { apiKey: "secret-key", nested: { ok: true } };
+    const enc = encryptJson(payload);
+    expect(decryptJson(enc)).toEqual(payload);
   });
 });
