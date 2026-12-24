@@ -120,6 +120,8 @@ function encodeOutboxPayload(payload: unknown): string {
   return canonicalJson({ __enc: encryptJson(payload) });
 }
 
+export const OUTBOX_PAYLOAD_DECRYPT_FAILED = "__decrypt_failed" as const;
+
 export function decodeOutboxPayload(payload: unknown): Record<string, unknown> {
   const rec = typeof payload === "object" && payload !== null && !Array.isArray(payload)
     ? (payload as Record<string, unknown>)
@@ -131,9 +133,9 @@ export function decodeOutboxPayload(payload: unknown): Record<string, unknown> {
       if (typeof decoded === "object" && decoded !== null && !Array.isArray(decoded)) {
         return decoded as Record<string, unknown>;
       }
-      return {};
+      return { [OUTBOX_PAYLOAD_DECRYPT_FAILED]: true };
     } catch {
-      return {};
+      return { [OUTBOX_PAYLOAD_DECRYPT_FAILED]: true };
     }
   }
   return rec;

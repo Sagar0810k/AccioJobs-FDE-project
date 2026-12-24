@@ -140,6 +140,20 @@ describe("executeOutboxRow", () => {
     expect(res).toEqual({ ok: false, disposition: "terminal_error", reason: "http_4xx" });
   });
 
+  it("returns terminal decrypt_failed when encrypted payload cannot be decoded", async () => {
+    const prev = process.env.ENCRYPTION_KEY;
+    process.env.ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
+    try {
+      const client = { reattempt: vi.fn() } as unknown as import('@/lib/tms/client').TmsClient;
+      const res = await executeOutboxRow(client, makeRow({ payload: { __enc: "not-valid-ciphertext" } }));
+      expect(res).toEqual({ ok: false, disposition: "terminal_error", reason: "decrypt_failed" });
+      expect(client.reattempt).not.toHaveBeenCalled();
+    } finally {
+      if (prev === undefined) delete process.env.ENCRYPTION_KEY;
+      else process.env.ENCRYPTION_KEY = prev;
+    }
+  });
+
   it("returns error when awb missing", async () => {
     const client = { reattempt: vi.fn() } as unknown as import('@/lib/tms/client').TmsClient;
     const res = await executeOutboxRow(client, makeRow({ awb: null }));

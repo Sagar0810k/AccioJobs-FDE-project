@@ -1,5 +1,5 @@
 ﻿import type { TmsClient } from "@/lib/tms/client";
-import { decodeOutboxPayload, type OutboxRow } from "./outbox";
+import { decodeOutboxPayload, OUTBOX_PAYLOAD_DECRYPT_FAILED, type OutboxRow } from "./outbox";
 
 export type TmsExecDisposition = "retryable_unknown" | "retryable_error" | "terminal_error";
 
@@ -53,6 +53,9 @@ export async function executeOutboxRow(client: TmsClient, row: OutboxRow): Promi
   }
 
   const payload = decodeOutboxPayload(row.payload);
+  if (payload[OUTBOX_PAYLOAD_DECRYPT_FAILED] === true) {
+    return { ok: false, disposition: "terminal_error", reason: "decrypt_failed" };
+  }
   const idempotencyKey = row.idempotency_key;
 
   try {

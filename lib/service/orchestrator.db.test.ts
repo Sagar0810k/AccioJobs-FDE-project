@@ -397,7 +397,8 @@ describeDb("orchestrator (requires DATABASE_URL + migrations)", () => {
 
     expect(res.ok).toBe(true);
     expect(res.pincodeCheckRequired).toBe(true);
-    expect(res.pincode).toBe("560001");
+    expect(res.pincodeLast3).toBe("001");
+    expect((res as { pincode?: string }).pincode).toBeUndefined();
     expect(res.state).toBe("AWAIT_DETAILS");
     expect(res.replies.length).toBeGreaterThan(0);
 

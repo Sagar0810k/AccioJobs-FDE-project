@@ -94,8 +94,8 @@ export type HandleInboundResult = {
   error?: string;
   /** True when engine needs a pincode serviceability check and none was resolved. No TMS write performed. */
   pincodeCheckRequired?: boolean;
-  /** Pincode that needs serviceability check (when pincodeCheckRequired is true). */
-  pincode?: string;
+  /** Last 3 digits of pincode needing serviceability check (when pincodeCheckRequired is true). */
+  pincodeLast3?: string;
 };
 
 type ShipmentContext = {
@@ -396,8 +396,8 @@ export async function handleInboundMessage(input: HandleInboundInput): Promise<H
               lastInboundAt: input.now,
             });
           });
-          await insertOutboundMessages(db, { conversationId: leased.id, replies: safeReplies, meta: { kind: "pincode_check_required", pincode } });
-          return { ok: true, conversationId: leased.id, state: "AWAIT_DETAILS", replies: safeReplies, pincodeCheckRequired: true, pincode };
+          await insertOutboundMessages(db, { conversationId: leased.id, replies: safeReplies, meta: { kind: "pincode_check_required", pincode_last3: pincode.slice(-3) } });
+          return { ok: true, conversationId: leased.id, state: "AWAIT_DETAILS", replies: safeReplies, pincodeCheckRequired: true, pincodeLast3: pincode.slice(-3) };
         }
       } else {
         // Engine asked for pincode check but no pincode in context - fail closed.
