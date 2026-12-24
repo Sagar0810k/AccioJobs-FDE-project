@@ -2,6 +2,12 @@
 
 Chat-based NDR (non-delivery report) rescue system: reach customers quickly, confirm the next delivery outcome, and write it back to TMS safely. Built for the AccioJobs FDE Round 2 build.
 
+## About
+
+Dellivery NDR Rescue is a rules-first, multilingual chat agent for failed-delivery (NDR) recovery. It contacts customers, captures one confirmed outcome (reattempt, address update, prepaid conversion, RTO, or opt-out), and writes it back to TMS safely with idempotent actions, audit timeline, and human handoff.
+
+**GitHub About (copy/paste):** Rules-first multilingual NDR rescue chat agent — confirms delivery outcomes and safely writes idempotent updates back to TMS.
+
 ## What / Why
 
 - **Problem:** Failed COD deliveries create NDRs; manual desk calls reach ~35% customers late, causing avoidable RTO and cost.
