@@ -315,7 +315,10 @@ export async function startOrGetConversationForNdr(input: {
 }
 
 export type EvalMessageResult = {
+  ok: boolean;
   messages: Array<{ text: string }>;
+  busy?: boolean;
+  error?: string;
 };
 
 export async function handleEvalConversationMessage(input: {
@@ -355,6 +358,9 @@ export async function handleEvalConversationMessage(input: {
     tmsClient: tmsClient ?? null,
   });
 
+  if (!result.ok) {
+    return { ok: false, messages: [], busy: result.busy, error: result.error };
+  }
   // Return only this turn's replies.
-  return { messages: (result.replies ?? []).map((text) => ({ text })) };
+  return { ok: true, messages: (result.replies ?? []).map((text) => ({ text })) };
 }

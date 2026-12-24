@@ -42,12 +42,6 @@ export function classifyTmsError(err: unknown): { disposition: TmsExecDispositio
   return { disposition: "retryable_unknown", reason: "unknown" };
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
 function asString(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value : null;
 }

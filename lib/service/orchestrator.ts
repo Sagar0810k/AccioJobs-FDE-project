@@ -827,8 +827,8 @@ export async function processOutboxBatch(input: {
       const lang = await loadConversationLang(db, row.conversation_id);
       await finalizeOutboxConversation(db, row, {
         state: "HANDOFF",
-        handoffReason: "tms_pending",
-        reply: safeTeamConfirmReply(lang),
+        handoffReason: "tms_terminal_error",
+        reply: safeTerminalErrorReply(lang),
         eventType: "tms_write_terminal_error_batch",
         eventDetail: { reason: "missing_tenant_tms_client" },
         now: input.now,

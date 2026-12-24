@@ -47,6 +47,7 @@ describe("POST /api/eval/conversations/[id]/messages", () => {
   it("returns agent replies in exact shape", async () => {
     getEnv.mockReturnValue({ ENABLE_EVAL_HOOKS: "true" });
     handleEvalConversationMessage.mockResolvedValue({
+      ok: true,
       messages: [{ text: "Which day works for you?" }],
     });
 

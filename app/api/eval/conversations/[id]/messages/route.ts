@@ -57,6 +57,15 @@ export async function POST(
 
   try {
     const result = await handleEvalConversationMessage({ conversationId: id, text, clientId });
+    if (!result.ok) {
+      if (result.error === "conversation_not_found") {
+        return NextResponse.json({ ok: false, error: "not_found" }, { status: 404 });
+      }
+      if (result.busy) {
+        return NextResponse.json({ ok: false, error: "busy", messages: [] }, { status: 409 });
+      }
+      return NextResponse.json({ ok: false, error: "eval_message_failed" }, { status: 500 });
+    }
     return NextResponse.json({ messages: result.messages });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "";

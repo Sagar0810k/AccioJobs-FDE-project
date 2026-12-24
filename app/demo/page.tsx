@@ -24,7 +24,7 @@ Content-Type: application/json
 
 {
   "awb": "<sandbox-awb>",
-  "tms_key": "<sandbox-tms-key>"
+  "tms_api_key": "<sandbox-tms-key>"
 }`}
           </pre>
           <p className="mt-3 text-sm text-muted">
@@ -87,3 +87,4 @@ Content-Type: application/json
     </main>
   );
 }
+

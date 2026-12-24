@@ -105,7 +105,7 @@ describe("eval service", () => {
     const db = {} as import("pg").Pool;
     const res = await handleEvalConversationMessage({ conversationId: "conv-1", text: "hello", db, now: new Date("2026-12-24T10:00:00Z") });
 
-    expect(res).toEqual({ messages: [{ text: "Reply 1" }, { text: "Reply 2" }] });
+    expect(res).toEqual({ ok: true, messages: [{ text: "Reply 1" }, { text: "Reply 2" }] });
     expect(handleInboundMessage).toHaveBeenCalledWith(expect.objectContaining({
       conversationId: "conv-1",
       message: "hello",
