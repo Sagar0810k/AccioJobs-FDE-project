@@ -1,4 +1,5 @@
 ﻿import { createHash, randomUUID } from "node:crypto";
+import { hmacSha256 } from "@/lib/security";
 import type { Pool } from "pg";
 import { getPool } from "@/lib/db";
 import { getEnv } from "@/lib/env";
@@ -214,6 +215,53 @@ export async function startOrGetConversationForNdr(input: {
   }
 
   const language = normalizeLanguage(shipment.preferredLanguage);
+  const phoneHash = shipment.phone ? hmacSha256(shipment.phone) : null;
+  if (phoneHash && typeof (db as unknown as { query?: unknown }).query === "function") {
+    const opt = await db.query(`select 1 from opt_outs where tenant_id = $1 and phone_hash = $2 limit 1`, [tenantId, phoneHash]).catch(() => ({ rowCount: 0 } as { rowCount: number }));
+    if ((opt.rowCount ?? 0) > 0) {
+      const body =
+        language === "hi" ? "Aap opt-out ho chuke hain. Hum aapko message nahi bhejenge." :
+        language === "ta" ? "Neenga opt-out seidhuvitteenga. Naangal message anuppa maatom." :
+        "You have opted out. We will not message you.";
+      const client = await db.connect();
+      try {
+        await client.query("begin");
+        const existingTx = await getConversationByTenantNdr(client, { tenantId, ndrId: shipment.ndrId });
+        if (existingTx) {
+          await client.query("rollback");
+          const messages = await getOpeningBotMessages(db, existingTx.id);
+          return { conversationId: existingTx.id, messages };
+        }
+        const conversation = await createConversation(client, {
+          publicToken: randomUUID(),
+          tenantId,
+          awb: shipment.awb,
+          ndrId: shipment.ndrId,
+          language,
+          state: "OPTED_OUT",
+          mode: "bot",
+          context: {},
+          attempts: 0,
+        });
+        await insertMessage(client, { conversationId: conversation.id, sender: "bot", body, meta: { kind: "opted_out_notice" } });
+        await client.query("commit");
+        return { conversationId: conversation.id, messages: [{ text: body }] };
+      } catch (err) {
+        try { await client.query("rollback"); } catch {}
+        if (isUniqueViolation(err)) {
+          const raced = await getConversationByTenantNdr(db, { tenantId, ndrId: shipment.ndrId });
+          if (raced) {
+            const messages = await getOpeningBotMessages(db, raced.id);
+            return { conversationId: raced.id, messages };
+          }
+        }
+        throw err;
+      } finally {
+        client.release();
+      }
+    }
+  }
+
   const opening = getOpening(shipment.reasonCode ?? undefined, language);
 
   const client = await db.connect();

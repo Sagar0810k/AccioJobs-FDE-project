@@ -273,6 +273,7 @@ export type OpsMetrics = {
   token_input_sum: number;
   token_output_sum: number;
   token_total_sum: number;
+  llm_cost_usd_sum: number;
 };
 
 export async function getOpsMetrics(db: DbQueryer): Promise<OpsMetrics> {
@@ -285,13 +286,24 @@ export async function getOpsMetrics(db: DbQueryer): Promise<OpsMetrics> {
     select
       count(*) filter (where contacted_at is not null) as contacted,
       count(*) filter (where resolved_at is not null) as resolved,
-      count(*) filter (where state = 'DONE') as rescued,
+      count(*) filter (
+        where state = 'DONE'
+          and exists (
+            select 1 from events e
+            where e.conversation_id = conversations.id
+              and e.type in ('tms_write_ok','tms_write_ok_batch','outcome_applied')
+          )
+      ) as rescued,
       count(*) filter (where state = 'HANDOFF' or (mode = 'human' and state not in ('DONE','CLOSED','OPTED_OUT'))) as pending_handoff
     from conversations
   `);
   const c = counts.rows[0];
-  const tokens = await db.query<{ input_sum: string | number | null; output_sum: string | number | null }>(
-    `select coalesce(sum(input_tokens), 0) as input_sum, coalesce(sum(output_tokens), 0) as output_sum from llm_usage`,
+  const tokens = await db.query<{ input_sum: string | number | null; output_sum: string | number | null; cost_sum: string | number | null }>(
+    `select
+       coalesce(sum(input_tokens), 0) as input_sum,
+       coalesce(sum(output_tokens), 0) as output_sum,
+       coalesce(sum(cost_usd), 0) as cost_sum
+     from llm_usage`,
   );
   const t = tokens.rows[0];
   const toNum = (v: unknown) => {
@@ -308,5 +320,6 @@ export async function getOpsMetrics(db: DbQueryer): Promise<OpsMetrics> {
     token_input_sum: inputSum,
     token_output_sum: outputSum,
     token_total_sum: inputSum + outputSum,
+    llm_cost_usd_sum: toNum(t?.cost_sum),
   };
 }

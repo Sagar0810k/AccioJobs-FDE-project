@@ -384,7 +384,7 @@ export async function handleInboundMessage(input: HandleInboundInput): Promise<H
           const safeReplies = engineOut.replies.length > 0 ? engineOut.replies : [t(engineOut.state.language, "handoff")];
           await withTx(db, async (tx) => {
             await appendEvent(tx, { tenantId: leased.tenant_id, awb: leased.awb, conversationId: leased.id, type: "inbound", detail: { message_id: inbound.row.id } });
-            await appendEvent(tx, { tenantId: leased.tenant_id, awb: leased.awb, conversationId: leased.id, type: "pincode_check_required", detail: { pincode } });
+            await appendEvent(tx, { tenantId: leased.tenant_id, awb: leased.awb, conversationId: leased.id, type: "pincode_check_required", detail: { pincode_last3: pincode.slice(-3) } });
             await updateConversationState(tx, {
               conversationId: leased.id,
               state: "AWAIT_DETAILS",
