@@ -60,8 +60,10 @@ export function DarkModeToggle({ className }: DarkModeToggleProps = {}) {
           fill="currentColor"
           aria-hidden="true"
         >
-          <circle cx="12" cy="12" r="9" />
-          <path d="M21.338 15.28l-2.845-2.845a6.97 6.97 0 0 0-1.968-5.981l.767-2.845a2.971 2.971 0 0 0-4.317 0L3.987 8.06a2.971 2.971 0 0 0-1.931 2.054l.766 2.845a6.97 6.97 0 0 0-1.968 5.98l-2.844 2.844a2.97 2.97 0 0 0 0 4.244l2.524 1.9l3.58-2.055L21.338 15.28z" />
+          <circle cx="12" cy="12" r="10" />
+          <path
+            d="M21.338 15.28l-2.845-2.845a6.97 6.97 0 0 0-1.968-5.981l.767-2.845a2.971 2.971 0 0 0-4.317 0L3.987 8.06a2.971 2.971 0 0 0-1.931 2.054l.766 2.845a6.97 6.97 0 0 0-1.968 5.98l-2.844 2.844a2.97 2.97 0 0 0 0 4.244l2.524 1.9l3.58-2.055L21.338 15.28z"
+          />
         </svg>
       ) : (
         <svg
@@ -71,7 +73,7 @@ export function DarkModeToggle({ className }: DarkModeToggleProps = {}) {
           aria-hidden="true"
         >
           <circle cx="12" cy="12" r="5" />
-          <path d="M12 1v6M12 1l4 4M12 1l-4 4M1 12h6v-4H1v4M13 12h6v-4h-6v4M12 13v6m-6-12v6" />
+          <path d="M12 1v6M8 12h5v5H12M12 1l4 4m4-4V8m-4 4V12m0 4h6m-6-6h6m2-4v2m4-4v2m-4-4h6m-6 4h6" />
         </svg>
       )}
     </button>
