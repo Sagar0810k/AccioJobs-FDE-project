@@ -9,7 +9,10 @@ const NAV = [
 
 export function SiteHeader() {
   return (
-    <header className="sticky top-0 z-30 border-b border-line/80 bg-paper/90 backdrop-blur">
+    <header
+      className="sticky top-0 z-30 border-b border-line/80 bg-paper/90 backdrop-blur"
+      aria-label="Main navigation"
+    >
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
         <Brand />
         <nav aria-label="Primary" className="flex items-center gap-1 sm:gap-2">
@@ -17,7 +20,7 @@ export function SiteHeader() {
             <Link
               key={item.href}
               href={item.href}
-              className="inline-flex min-h-10 items-center rounded-card px-2.5 py-2 text-sm font-medium text-ink-soft transition-colors hover:bg-white hover:text-ink sm:px-3"
+              className="inline-flex min-h-10 items-center rounded-card px-2.5 py-2 text-sm font-medium text-ink-soft transition-colors focus-visible:ring-2 focus-visible:ring-accent/20 hover:bg-white hover:text-ink sm:px-3"
             >
               {item.label}
             </Link>
