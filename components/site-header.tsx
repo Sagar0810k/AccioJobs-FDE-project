@@ -2,9 +2,9 @@ import Link from "next/link";
 import { Brand } from "./brand";
 
 const NAV = [
-  { href: "/#how-it-works", label: "How it works" },
-  { href: "/demo", label: "Demo" },
-  { href: "/ops", label: "Ops console" },
+  { href: "/#how-it-works", label: "How it works", accessKey: "h" },
+  { href: "/demo", label: "Demo", accessKey: "d" },
+  { href: "/ops", label: "Ops console", accessKey: "o" },
 ] as const;
 
 export function SiteHeader() {

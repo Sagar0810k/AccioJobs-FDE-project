@@ -21,6 +21,7 @@ export function OpsHeader({ onRefresh, onSignOut, busy = false }: OpsHeaderProps
             href="/"
             className="self-start hidden min-h-10 items-center rounded-card px-2.5 py-2 text-sm font-medium text-muted transition-colors hover:bg-white hover:text-ink md:inline-flex"
             aria-label="Home"
+            accessKey="h"
           >
             Home
           </Link>
@@ -28,6 +29,7 @@ export function OpsHeader({ onRefresh, onSignOut, busy = false }: OpsHeaderProps
             href="/demo"
             className="self-start hidden min-h-10 items-center rounded-card px-2.5 py-2 text-sm font-medium text-muted transition-colors hover:bg-white hover:text-ink md:inline-flex"
             aria-label="Demo"
+            accessKey="d"
           >
             Demo
           </Link>
@@ -39,6 +41,7 @@ export function OpsHeader({ onRefresh, onSignOut, busy = false }: OpsHeaderProps
               className="inline-flex min-h-10 items-center rounded-card border border-line bg-white px-3 py-2 text-sm font-medium text-ink transition-colors hover:border-accent/40 hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
               aria-pressed={busy}
               aria-label={busy ? "Refreshing..." : "Refresh queue"}
+              accessKey="r"
             >
               {busy ? "Refreshing..." : "Refresh"}
             </button>
@@ -49,6 +52,7 @@ export function OpsHeader({ onRefresh, onSignOut, busy = false }: OpsHeaderProps
               onClick={onSignOut}
               className="inline-flex min-h-10 items-center rounded-card px-3 py-2 text-sm font-medium text-muted transition-colors hover:bg-white hover:text-ink"
               aria-label="Sign out of ops console"
+              accessKey="s"
             >
               Sign out
             </button>

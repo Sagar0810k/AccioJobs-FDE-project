@@ -393,6 +393,48 @@ export default function OpsPage() {
 
           <section className="mt-6 overflow-hidden rounded-card border border-line bg-white shadow-card">
             <div className="border-b border-line p-4 sm:p-5">
+              <div className="grid grid-cols-2 gap-2 mb-4">
+                <button
+                  type="button"
+                  className="rounded-full border border-line bg-white px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent/20"
+                  onClick={() => setTab("All")}
+                  aria-label="Show all conversations"
+                >
+                  All
+                </button>
+                <button
+                  type="button"
+                  className="rounded-full border border-line bg-white px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent/20"
+                  onClick={() => setTab("Needs human")}
+                  aria-label="Show conversations needing human review"
+                >
+                  Needs human
+                </button>
+                <button
+                  type="button"
+                  className="rounded-full border border-line bg-white px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent/20"
+                  onClick={() => setTab("Waiting")}
+                  aria-label="Show waiting conversations"
+                >
+                  Waiting
+                </button>
+                <button
+                  type="button"
+                  className="rounded-full border border-line bg-white px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent/20"
+                  onClick={() => setTab("Rescued")}
+                  aria-label="Show rescued conversations"
+                >
+                  Rescued
+                </button>
+                <button
+                  type="button"
+                  className="rounded-full border border-line bg-white px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent/20"
+                  onClick={() => setTab("RTO")}
+                  aria-label="Show RTO conversations"
+                >
+                  RTO
+                </button>
+              </div>
               <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
                 <div
                   className="flex gap-1 overflow-x-auto rounded-xl bg-paper p-1"

@@ -30,6 +30,12 @@ The core build (Layers 1–11) is complete with all tests passing, build succeed
 - **Value**: Prevents blank white screens from uncaught client errors; improves resilience during demo/live usage.
 - **Usage**: Wrap any page: `<ErrorBoundary fallback={() => <p>Error state</p>} retry><Page /></ErrorBoundary>`
 
+### 6. Filter Chips on Ops Queue ✅
+- **Done**: Added filter chips above the tab navigator in `app/ops/page.tsx` enabling one-click filtering by "All", "Needs human", "Waiting", "Rescued", "RTO".
+- **Where**: `app/ops/page.tsx` — grid of rounded-filter chips above the tablist, each with `aria-label` and onClick handler.
+- **Risk**: Low — state management + CSS; chips are visual only, the existing TABS tab system still works.
+- **Value**: Reduces clicks needed to filter the queue; one-tap status filtering for ops users.
+
 ---
 
 ## Implemented: Medium-Impact Items
