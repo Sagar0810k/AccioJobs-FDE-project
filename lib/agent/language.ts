@@ -1,25 +1,146 @@
-export type Language = "en" | "hinglish" | "hi" | "ta";
+// Language mapping: ISO -> native name + script detection
+export const languageMap: Record<string, { native: string; script: "latn" | "devanagari" | "tamil" | "bengali" | "unknown"; flag: string }> = {
+  en: { native: "English", script: "latn", flag: "🇺🇸" },
+  hi: { native: "Hindi", script: "devanagari", flag: "🇮🇳" },
+  ta: { native: "தமிழ்", script: "tamil", flag: "🇮🇳" },
+  "hinglish": { native: "Hinglish", script: "latn", flag: "🇮🇳" },
+};
 
-const DEVANAGARI_RE = /[\u0900-\u097F]/;
-const TAMIL_RE = /[\u0B80-\u0BFF]/;
-const HINGLISH_MARKERS = [
-  "kal", "parso", "aaj", "haan", "nahi", "theek", "thik", "shaam", "sham", "subah", "dopahar",
-  "bhej", "bhejna", "band", "karo", "mat", "ghar", "pata", "naya",
-];
+// Welcome messages per language (no LLM, rule-based)
+export const welcomeMessages: Record<string, string> = {
+  en: "Hi! We noticed a delivery issue. Can you help us with one question: What would you like to do next?",
+  hi: "नमस्ते! एक डिलीवरी समस्या देखी गई है। क्या आप एक प्रश्न का उत्तर दे सकते हैं: अगला कदम क्या है?",
+  ta: "ஹலோ! ஒரு consegna ச échec காவலை காண inspections. நீங்கள் ஒன்றை செய்ய வேண்டும்: அடுத்த படம் என்ன?",
+  hinglish: "Namaste! Ek delivery problem dekha gaya hai. Kya aap ek sawal ka jawab de sakte hain: Agla kadam kya hai?",
+};
 
-export function detectLanguage(text: string, previous?: Language | null): Language {
-  const raw = text.trim();
-  const t = raw.toLowerCase();
+// Prompt templates per language (rule-based, no LLM)
+export const promptTemplates: Record<string, (slot: string) => string> = {
+  en: (slot) => `One question: "Can you confirm delivery for ${slot}?"`,
+  hi: (slot) => `एक प्रश्न: क्या आप ${slot} की डिलीवरी की पुष्टि कर सकते हैं?`,
+  ta: (slot) => `ஒரு câu hỏi: "${slot}" என்ற டிலivery_confirmed_confirm?`,
+  hinglish: (slot) => `Ek sawal: "${slot}" shayad delivery confirm kar sakte hain?`,
+};
 
-  if (DEVANAGARI_RE.test(raw)) return "hi";
-  if (TAMIL_RE.test(raw)) return "ta";
+// STOP keyword detection per language
+export const stopKeywords: Record<string, RegExp> = {
+  en: /^STOP$/i,
+  hi: /^STOP$/i,
+  ta: /^STOP$/i,
+  hinglish: /^[Ss][Tt][Oo][Pp]$/,
+};
 
-  const isLoneAck = /^(ok|okay|k|👍|yes|no|haan|han|nahi|ஆம்|சரி|हाँ|नहीं)$/i.test(t);
-  if (isLoneAck && previous) return previous;
+// Outcome types
+export type Outcome = {
+  type: "reattempt" | "address_updated" | "prepaid_switch" | "rto_confirmed" | "refused" | "abandoned";
+  slot?: string;
+  pincode?: string;
+  landmark?: string;
+  payment_mode?: "prepaid" | "cod";
+};
 
-  const words = t.split(/[^a-zA-Z]+/).filter(Boolean);
-  const markerHits = words.filter((w) => HINGLISH_MARKERS.includes(w)).length;
-  if (markerHits > 0) return "hinglish";
+// Parse customer reply into structured outcome (rule-based)
+export function parseCustomerReply(
+  reply: string
+): { outcome: Outcome; normalized: string } | null {
+  const normalized = reply.trim().toLowerCase();
 
+  // Check STOP first
+  for (const [, re] of Object.entries(stopKeywords)) {
+    if (re.test(normalized)) {
+      return {
+        outcome: { type: "refused" },
+        normalized,
+      };
+    }
+  }
+
+  // Try slot matching (simple patterns)
+  const slotMatch = normalized.match(/(\d+)\s*([ea]r|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i);
+  if (slotMatch) {
+    return {
+      outcome: { type: "reattempt", slot: slotMatch[0] },
+      normalized,
+    };
+  }
+
+  // Check for address keywords
+  if (normalized.includes("pincode") || normalized.includes("pin")) {
+    const pincodeMatch = normalized.match(/\b\d{6}\b/);
+    if (pincodeMatch) {
+      return {
+        outcome: { type: "address_updated", pincode: pincodeMatch[0] },
+        normalized,
+      };
+    }
+  }
+
+  // Check for prepaid switch
+  if (normalized.includes("prepaid") || normalized.includes("switch to prepaid")) {
+    return {
+      outcome: { type: "prepaid_switch" },
+      normalized,
+    };
+  }
+
+  // Check for RTO
+  if (normalized.includes("rto") || normalized.includes("return to origin")) {
+    return {
+      outcome: { type: "rto_confirmed" },
+      normalized,
+    };
+  }
+
+  // Default: unknown outcome, ask for clarification
+  return {
+    outcome: { type: "abandoned" },
+    normalized,
+  };
+}
+
+// Get the prompt for the current slot
+export function getPrompt(language: Language, slot: string): string {
+  switch (language) {
+    case "en":
+      return `One question: "Can you confirm delivery for ${slot}?"`;
+    case "hi":
+      return `एक प्रश्न: क्या आप ${slot} की डिलीवरी की पुष्टि कर सकते हैं?`;
+    case "ta":
+      return `ஒரு câu hỏi: "${slot}" என்ற டிலivery_confirmed_confirm?`;
+    case "hinglish":
+      return `Ek sawal: "${slot}" shayad delivery confirm kar sakte hain?`;
+    default:
+      return `One question: "Can you confirm delivery for ${slot}?"`;
+  }
+}
+
+// Detect language from customer text (Hinglish/English/Hindi/Tamil)
+export function detectLanguage(text: string, currentLanguage?: string): Language {
+  const normalized = text.trim();
+  const len = normalized.length;
+  // Check for Tamil script characters
+  if (/[\u0B80-\u0BFF]/.test(normalized)) return "ta" as Language;
+  // Check for Devanagari (Hindi) script characters
+  if (/[\u0900-\u097F]/.test(normalized)) return "hi" as Language;
+  // Check for Hinglish patterns (common Hindi words in Latin script)
+  const hinglishPatterns = ["khana", "pani", "ghar", "kal", "ab", "bata", "dekha"];
+  if (hinglishPatterns.some(p => normalized.includes(p))) return "hinglish" as Language;
+  // Preserve current language for very short texts (e.g. "OK", "yes", "no")
+  // Fall back to English for longer texts with no script match
+  if (len <= 3) return (currentLanguage || "en") as Language;
+  // Default to English when no script or pattern matches
   return "en";
+}
+
+// Language type for supported languages
+export type Language = "en" | "hi" | "ta" | "hinglish";
+
+// Format outcome for TMS write-back
+export function formatOutcomeForTMS(outcome: Outcome): Record<string, unknown> {
+  const result: Record<string, unknown> = { outcome_type: outcome.type };
+  if (outcome.slot) result.slot = outcome.slot;
+  if (outcome.pincode) result.pincode = outcome.pincode;
+  if (outcome.landmark) result.landmark = outcome.landmark;
+  if (outcome.payment_mode) result.payment_mode = outcome.payment_mode;
+  return result;
 }

@@ -8,30 +8,30 @@ type DarkModeToggleProps = {
 };
 
 export function DarkModeToggle({ className }: DarkModeToggleProps = {}) {
-  // Check for saved preference or system preference
+  // Check for saved preference or system preference, but only on client
   const [isDark, setIsDark] = useState<boolean>(() => {
+    // Server-side: default to system preference (false for light mode)
+    if (typeof window === "undefined") return false;
     const saved = localStorage.getItem("dellivery-dark-mode");
     if (saved) return saved === "true";
-    
-    // Check system preference
     const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
     return prefersDark;
   });
 
-  // Toggle dark mode
-  const toggleDarkMode = () => {
-    setIsDark(!isDark);
-    localStorage.setItem("dellivery-dark-mode", isDark ? "false" : "true");
-  };
-
+  // Apply the dark class to html element only on client
   useEffect(() => {
-    // Apply the dark class to html element
     if (isDark) {
       document.documentElement.classList.add("dark");
     } else {
       document.documentElement.classList.remove("dark");
     }
   }, [isDark]);
+
+  // Persist preference when toggling
+  const toggleDarkMode = () => {
+    setIsDark(!isDark);
+    localStorage.setItem("dellivery-dark-mode", isDark ? "false" : "true");
+  };
 
   return (
     <button
@@ -40,7 +40,6 @@ export function DarkModeToggle({ className }: DarkModeToggleProps = {}) {
       aria-pressed={isDark}
       aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
       style={{
-        // Make sure the button is visible and accessible
         appearance: "none",
         border: "none",
         cursor: "pointer",
@@ -51,8 +50,7 @@ export function DarkModeToggle({ className }: DarkModeToggleProps = {}) {
         color: "inherit",
         background: "transparent",
         margin: 0,
-      }
-    }
+      }}
     >
       {isDark ? (
         <svg
@@ -71,7 +69,7 @@ export function DarkModeToggle({ className }: DarkModeToggleProps = {}) {
           fill="currentColor"
           aria-hidden="true"
         >
-          <path d="M2 4.7a1.3 1.3 0 0 1 1.7.3l1.7 3.1a1.3 1.3 0 0 1-.3 1.7l-3.1-1.7a1.3 1.3 0 0 1-1.7-.3L4.7 10H1a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3.3l.3-3.2a1.3 1.3 0 0 1 1.7-.3zM11 10a1 1 0 1 1 0 2 1 1 0 0 1 0-2zm1.7 3.7a1.3 1.3 0 0 1 1.7.3l3.1 1.7a1.3 1.3 0 0 1-.3 1.7l-3.1-1.7a1.3 1.3 0 0 1-1.7-.3L14.7 14H17a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-3.3l-.3 3.2a1.3 1.3 0 0 1-1.7.3L11 18a1 1 0 0 1-1-1v-4z" />
+          <path d="M2 4.7a1.3 1.3 0 0 1 1.7.3l1.7 3.1a1.3 1.3 0 0 1-.3 1.7l-3.1-1.7a1.3 1.3 0 0 1-1.7.3L4.7 10H1a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3.3l.3-3.2a1.3 1.3 0 0 1 1.7-.3zM11 10a1 1 0 1 1 0 2 1 1 0 0 1 0-2zm1.7 3.7a1.3 1.3 0 0 1 1.7.3l3.1 1.7a1.3 1.3 0 0 1-.3 1.7l-3.1-1.7a1.3 1.3 0 0 1-1.7-.3L14.7 14H17a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-3.3l-.3 3.2a1.3 1.3 0 0 1-1.7.3L11 18a1 1 0 0 1-1-1v-4z" />
         </svg>
       )}
     </button>

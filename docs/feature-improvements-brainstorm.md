@@ -13,6 +13,13 @@ The core build (Layers 1–11) is complete with all tests passing, build succeed
 - **Value**: Improves UX for night/low-light use; matches design system tokens already defined.
 - **How**: `tailwind.config.ts` now includes `darkMode: "class"`. Components can use `dark:` variants (e.g., `dark:bg-inherit`, `dark:text-ink`).
 
+### 8. Dark Mode Toggle Button ✅
+- **Done**: Added `DarkModeToggle` component in `components/dark-mode-toggle.tsx` with `localStorage` persistence and system-preference fallback.
+- **Where**: `components/dark-mode-toggle.tsx`, integrated into `components/site-header.tsx`.
+- **Risk**: Minimal — client-side only; `use client` component with `typeof window` guard; no SSR impact.
+- **Value**: Users can toggle and persist their preferred theme across sessions.
+- **How**: Toggles `document.documentElement.classList.add/remove("dark")`; saves to `localStorage.getItem("dellivery-dark-mode")`.
+
 ### 2. Accessibility Enhancements ✅
 - **Done**: Added `aria-label` attributes to header navigation, focus-visible skip outlines, and `role="status"` on LiveStatus error state.
 - **Where**: 
@@ -89,6 +96,7 @@ The core build (Layers 1–11) is complete with all tests passing, build succeed
 | System architecture | ✅ SVG diagram in `docs/diagrams.md` | `docs/images/architecture.svg` |
 | One-turn flow | ✅ SVG diagram in `docs/diagrams.md` | `docs/images/one-turn-flow.svg` |
 | Scheduling | ✅ SVG diagram in `docs/diagrams.md` | `docs/images/scheduling.svg` |
+| Dark mode toggle | ✅ Sun/moon button in header, `localStorage` persistence | — |
 
 ---
 
@@ -96,10 +104,11 @@ The core build (Layers 1–11) is complete with all tests passing, build succeed
 
 Given the project is delivered and verified, the highest-leverage remaining improvements are:
 
-1. **Dark mode usage** — add `dark:` Tailwind classes to pages/components for a full dark-mode theme
-2. **Accessibility test suite** — run `axe` or `jest-axe` against key pages to verify the `aria` attributes and focus-visible outlines work
-3. **Error boundary wrapping** — wrap `app/ops/page.tsx` and `app/c/[token]/page.tsx` with `<ErrorBoundary>` for resilience
-4. **Conversation export** — add `GET /api/ops/conversations/export?format=csv` (read-only, auth-protected)
+1. **Persistent chat position** — save chat window position in `SessionStorage` across page reloads (`app/c/[token]/page.tsx`)
+2. **Copy to clipboard** — add copy action on ops detail page for AWB/token values (`app/ops/[id]/page.tsx`)
+3. **Mark read** — add "mark read" functionality on ops conversation list (`app/ops/page.tsx`)
+4. **Help tooltips** — add tooltips on complex fields (pincode, language, reason codes)
+5. **Send feedback** — add "send feedback" link in footer for continuous improvement
 
 **Avoid** multi-tenant, carrier gateway, or admin dashboard changes unless the roadmap expands beyond the pilot scope.
 
