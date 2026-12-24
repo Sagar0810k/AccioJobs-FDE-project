@@ -3,6 +3,10 @@ import { getPool } from "@/lib/db";
 import { checkRateLimit } from "@/lib/security-rate-limit";
 import { getConversationByPublicToken, listMessages } from "@/lib/service/conversation-repo";
 import { handleInboundMessage } from "@/lib/service/orchestrator";
+import { getTenantApiKey } from "@/lib/service/sync-db";
+import { createTmsClient } from "@/lib/tms/client";
+import { createDbRateLimiter } from "@/lib/tms/rate-limit";
+import { getEnv } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
 
@@ -76,11 +80,32 @@ export async function POST(
   }
 
   try {
+    const db = getPool();
+    const conv = await getConversationByPublicToken(db, token);
+    let tmsClient = null as ReturnType<typeof createTmsClient> | null;
+    if (conv?.tenant_id) {
+      const apiKey = await getTenantApiKey(conv.tenant_id);
+      if (apiKey) {
+        const env = getEnv();
+        tmsClient = createTmsClient({ baseUrl: env.TMS_BASE_URL, apiKey, tenantId: conv.tenant_id, limiter: createDbRateLimiter() });
+      } else if (getEnv().TMS_API_KEY) {
+        // Env-single-tenant fallback (pilot).
+        const env = getEnv();
+        const { tenantIdFromApiKey } = await import("@/lib/service/tms-runtime");
+        const envTenantId = tenantIdFromApiKey(env.TMS_API_KEY!);
+        if (envTenantId === conv.tenant_id) {
+          tmsClient = createTmsClient({ baseUrl: env.TMS_BASE_URL, apiKey: env.TMS_API_KEY!, tenantId: envTenantId, limiter: createDbRateLimiter() });
+        }
+      }
+    }
+
     const result = await handleInboundMessage({
       publicToken: token,
       message: text,
       clientId,
       now: new Date(),
+      db,
+      tmsClient,
     });
 
     if (!result.ok && result.error === "conversation_not_found") {
