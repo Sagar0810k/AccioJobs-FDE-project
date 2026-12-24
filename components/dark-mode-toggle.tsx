@@ -30,7 +30,7 @@ export function DarkModeToggle({ className }: DarkModeToggleProps = {}) {
   // Persist preference when toggling
   const toggleDarkMode = () => {
     setIsDark(!isDark);
-    localStorage.setItem("dellivery-dark-mode", isDark ? "false" : "true");
+    localStorage.setItem("dellivery-dark-mode", isDark ? "true" : "false");
   };
 
   return (
