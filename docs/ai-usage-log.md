@@ -22,3 +22,11 @@ pm run typecheck && npm run lint && npm test (65 tests) |
 pm run typecheck && npm run lint && npm test (84 tests) |
 | 2025-12-23 | OpenCode (GPT-5.2) | Layer 5 orchestrator/outbox/tick (subagent backend + main fix) | Lease+d edupe+tx intent+TMS executor+outbox drain+tick wiring | Fixed PG savepoint bug on outbox unique conflict; DB-gated tests needed longer timeout on remote DB | typecheck/lint/test pass; orchestrator DB tests pass with env+timeout |
 | 2025-12-23 | OpenCode (GPT-5.2) | Cross-layer compatibility review (reviewer subagent) | Saved compatibility report; identified STOP/opt-out, pincode-control wiring, stuck processing reclaim, dedupe-empty-replies, eval-key tenancy gaps | No code fixes applied yet | build pass; reviewer findings documented |
+## 2026-03-13 (review pass)
+- Used skills: erification-before-completion, systematic-debugging, equesting-code-review (loaded before verification/review pass).
+- Verified with fresh commands: 
+pm run lint, 
+pm run typecheck, 
+pm test, 
+pm run build (build passed; tests/lint/typecheck passing in this session).
+- Dispatched reviewer subagent for commits 7c0e878..007e45d to check eval/chat/outbox/auth/PII regressions.
