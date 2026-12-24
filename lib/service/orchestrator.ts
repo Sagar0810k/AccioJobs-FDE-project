@@ -778,29 +778,32 @@ async function resolveTmsClientForOutboxRow(
   _db: DbQueryer,
   row: OutboxRow,
   fallback: TmsClient | null | undefined,
-): Promise<TmsClient | null> {
+): Promise<{ client: TmsClient | null; lookupError?: boolean }> {
   const env = getEnv();
   if (row.tenant_id) {
+    let key: string | null = null;
     try {
-      const key = await getTenantApiKey(row.tenant_id);
-      if (key) {
-        return createTmsClient({
+      key = await getTenantApiKey(row.tenant_id);
+    } catch {
+      return { client: null, lookupError: true };
+    }
+    if (key) {
+      return {
+        client: createTmsClient({
           baseUrl: env.TMS_BASE_URL,
           apiKey: key,
           tenantId: row.tenant_id,
           limiter: createDbRateLimiter(),
-        });
-      }
-    } catch {
-      // fall through to safe fallback check
+        }),
+      };
     }
-    // Tenant-scoped row without stored key: allow only env-single-tenant fallback.
+    // Tenant-scoped row without stored usable key: allow only env-single-tenant fallback.
     const envTenantId = env.TMS_API_KEY ? tenantIdFromApiKey(env.TMS_API_KEY) : null;
-    if (fallback && envTenantId && row.tenant_id === envTenantId) return fallback;
-    return null;
+    if (fallback && envTenantId && row.tenant_id === envTenantId) return { client: fallback };
+    return { client: null };
   }
   // No tenant scope (legacy row) => use fallback env client.
-  return fallback ?? null;
+  return { client: fallback ?? null };
 }
 
 export async function processOutboxBatch(input: {
@@ -816,8 +819,19 @@ export async function processOutboxBatch(input: {
   let failed = 0;
 
   for (const row of claimed) {
-    const tmsClient = await resolveTmsClientForOutboxRow(db, row, input.tmsClient);
-    if (!tmsClient) {
+    const resolved = await resolveTmsClientForOutboxRow(db, row, input.tmsClient);
+    if (!resolved.client) {
+      if (resolved.lookupError) {
+        const nextRetryAt = nextOutboxRetryAt(row.tries, input.now);
+        await markOutboxRetry(db, {
+          id: row.id,
+          claimToken: row.claim_token,
+          error: "tenant_key_lookup_error",
+          nextRetryAt,
+        });
+        retryScheduled += 1;
+        continue;
+      }
       // Missing tenant credential is operator/config issue; don't spin forever.
       await markOutboxFailedTerminal(db, {
         id: row.id,
@@ -836,6 +850,7 @@ export async function processOutboxBatch(input: {
       failed += 1;
       continue;
     }
+    const tmsClient = resolved.client;
 
     const exec = await executeOutboxRow(tmsClient, row);
     if (exec.ok) {

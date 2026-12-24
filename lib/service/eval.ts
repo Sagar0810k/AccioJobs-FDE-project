@@ -217,7 +217,7 @@ export async function startOrGetConversationForNdr(input: {
   const language = normalizeLanguage(shipment.preferredLanguage);
   const phoneHash = shipment.phone ? hmacSha256(shipment.phone) : null;
   if (phoneHash && typeof (db as unknown as { query?: unknown }).query === "function") {
-    const opt = await db.query(`select 1 from opt_outs where tenant_id = $1 and phone_hash = $2 limit 1`, [tenantId, phoneHash]).catch(() => ({ rowCount: 0 } as { rowCount: number }));
+    const opt = await db.query(`select 1 from opt_outs where tenant_id = $1 and phone_hash = $2 limit 1`, [tenantId, phoneHash]);
     if ((opt.rowCount ?? 0) > 0) {
       const body =
         language === "hi" ? "Aap opt-out ho chuke hain. Hum aapko message nahi bhejenge." :
@@ -338,14 +338,24 @@ export async function handleEvalConversationMessage(input: {
   let tmsClient: TmsClient | undefined;
   if (conv.tenant_id) {
     const apiKey = await getTenantApiKey(conv.tenant_id);
+    const env = getEnv();
     if (apiKey) {
-      const env = getEnv();
       tmsClient = createTmsClient({
         baseUrl: env.TMS_BASE_URL,
         apiKey,
         tenantId: conv.tenant_id,
         limiter: createDbRateLimiter(),
       });
+    } else if (env.TMS_API_KEY) {
+      const envTenantId = tenantIdFromApiKey(env.TMS_API_KEY);
+      if (envTenantId === conv.tenant_id) {
+        tmsClient = createTmsClient({
+          baseUrl: env.TMS_BASE_URL,
+          apiKey: env.TMS_API_KEY,
+          tenantId: envTenantId,
+          limiter: createDbRateLimiter(),
+        });
+      }
     }
   }
 
