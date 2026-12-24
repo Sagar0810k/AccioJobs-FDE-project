@@ -212,3 +212,17 @@ Not done:
 - Eval rate limit.
 Questions:
 - None blocking.
+
+## [layer 7] backend -> main
+Changed:
+- Added lib/llm/* (masking fail-closed, zod schema, Gemini/generic client, usage logging).
+- Wired orchestrator fallback: only on rules-not-understood, never for address-expected/opt-out/human mode; invalid/low-confidence/down => rules-only/handoff.
+- Added tests for mask/schema/client/engine hint path.
+
+Check with:
+- 
+pm run typecheck && npm run lint && npm test
+Not done:
+- llm_usage cost/model columns (tokens only stored currently).
+Questions:
+- None.

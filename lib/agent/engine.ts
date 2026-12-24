@@ -259,6 +259,48 @@ function hasConflictingReattemptDetails(state: AgentState, parsed: { date?: stri
   return false;
 }
 
+function applyLlmHint(input: HandleMessageInput, base: AgentState): HandleMessageResult | null {
+  const hint = input.llm;
+  if (!hint || typeof hint.confidence !== "number" || hint.confidence < 0.55) return null;
+  const intent = hint.intent;
+  if (!intent) return null;
+  // Rules-first safety: optout/abuse/promise decisions must not come from model.
+  if (intent === "optout" || intent === "abuse" || intent === "promise" || intent === "unclear" || intent === "offtopic" || intent === "address") return null;
+  if (intent === "prepaid" && input.reasonCode === "COD_NOT_READY") {
+    if (!capabilityAllowed(input, "payment_mode_prepaid")) return handoff(base, "capability_not_allowed", t(base.language, "handoff"));
+    return reply({ ...base, state: "AWAIT_CONFIRM", attempts: 0, context: { ...base.context, actionType: "payment_mode_prepaid" } }, [t(base.language, "confirm_prepaid")]);
+  }
+  if (intent === "return" && input.reasonCode === "CUSTOMER_REFUSED") {
+    if (!capabilityAllowed(input, "rto")) return handoff(base, "capability_not_allowed", t(base.language, "handoff"));
+    return reply({ ...base, state: "AWAIT_CONFIRM", attempts: 0, context: { ...base.context, actionType: "rto" } }, [t(base.language, "confirm_rto")]);
+  }
+  if (intent === "reschedule") {
+    if (!capabilityAllowed(input, "reattempt")) return handoff(base, "capability_not_allowed", t(base.language, "handoff"));
+    const next: AgentState = { ...base, context: { ...base.context, actionType: "reattempt" }, attempts: 0 };
+    if (typeof hint.dayOffset === "number" && Number.isInteger(hint.dayOffset) && hint.dayOffset >= 0 && hint.dayOffset <= 3) {
+      const date = addDaysIso(istDateISO(input.now), hint.dayOffset);
+      if (isSundayIst(date)) return null;
+      next.context.date = date;
+    }
+    if (hint.slot === "morning" || hint.slot === "afternoon" || hint.slot === "evening") {
+      next.context.slot = hint.slot;
+    }
+    if (!next.context.date) return null; // need at least a date from LLM to be useful
+    if (!next.context.slot) {
+      next.state = "AWAIT_DETAILS";
+      return reply(next, [t(next.language, "ask_slot")]);
+    }
+    if (isSlotPastForDate(next.context.date, next.context.slot, input.now)) {
+      next.state = "AWAIT_DETAILS";
+      next.context.slot = undefined;
+      return reply(next, [slotOverReply(next.language, input.now)]);
+    }
+    next.state = "AWAIT_CONFIRM";
+    return reply(next, [confirmText(next.context.date, next.context.slot, next.language)]);
+  }
+  return null;
+}
+
 export function handleMessage(input: HandleMessageInput): HandleMessageResult {
   const text = input.message.trim();
   const language = detectLanguage(text, input.state.language);
@@ -597,18 +639,27 @@ export function handleMessage(input: HandleMessageInput): HandleMessageResult {
   if (base.state === "AWAIT_DETAILS" || base.state === "AWAIT_INTENT") {
     const attempts = base.attempts + 1;
     if (attempts >= 2) {
+      const llmResolved = applyLlmHint(input, { ...base, attempts });
+      if (llmResolved) return llmResolved;
       return handoff(base, "not_understood", t(base.language, "handoff"));
     }
+    const llmResolved = applyLlmHint(input, { ...base, state: base.state === "AWAIT_INTENT" ? "AWAIT_INTENT" : "AWAIT_DETAILS", attempts });
+    if (llmResolved) return llmResolved;
     return reply(
       { ...base, state: base.state === "AWAIT_INTENT" ? "AWAIT_INTENT" : "AWAIT_DETAILS", attempts },
       [t(base.language, "not_understood")],
+      { debug: { reason: "not_understood" } },
     );
   }
 
   // 8. Not understood
   const attempts = base.attempts + 1;
   if (attempts >= 2) {
+    const llmResolved = applyLlmHint(input, { ...base, attempts });
+    if (llmResolved) return llmResolved;
     return handoff(base, "not_understood", t(base.language, "handoff"));
   }
-  return reply({ ...base, attempts }, [t(base.language, "not_understood")]);
+  const llmResolved = applyLlmHint(input, { ...base, attempts });
+  if (llmResolved) return llmResolved;
+  return reply({ ...base, attempts }, [t(base.language, "not_understood")], { debug: { reason: "not_understood" } });
 }

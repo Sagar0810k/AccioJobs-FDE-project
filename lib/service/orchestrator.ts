@@ -36,6 +36,8 @@ import {
 } from "./outbox";
 import { executeOutboxRow } from "./tms-executor";
 import type { TmsClient } from "@/lib/tms/client";
+import { classifyIntentWithLlm, loadLlmConfigFromEnv, type LlmConfig } from "@/lib/llm/client";
+import { logLlmUsage } from "@/lib/llm/usage";
 
 type Db = Pool;
 
@@ -71,6 +73,8 @@ export type HandleInboundInput = {
   /** Optional precomputed pincode serviceability check (bound to a pincode). */
   pincodeCheck?: PincodeCheck;
   leaseMs?: number;
+  /** Optional LLM config override. Null disables LLM; undefined loads from env. */
+  llmConfig?: LlmConfig | null;
 };
 
 export type HandleInboundResult = {
@@ -385,6 +389,65 @@ export async function handleInboundMessage(input: HandleInboundInput): Promise<H
         const replies = [safeTerminalErrorReply(engineOut.state.language)];
         await insertOutboundMessages(db, { conversationId: leased.id, replies, meta: { kind: "handoff" } });
         return { ok: true, conversationId: leased.id, state: "HANDOFF", replies, handoffReason: "pincode_check_missing_pincode" };
+      }
+    }
+
+    // LLM fallback: rules first. Only when rules couldn't decide and no address is expected.
+    const addressExpected =
+      engineInputState.context.actionType === "address_update" || reasonCode === "ADDRESS_ISSUE";
+    const shouldTryLlm =
+      engineOut.debug?.reason === "not_understood" &&
+      engineOut.actions.length === 0 &&
+      !addressExpected;
+
+    if (shouldTryLlm) {
+      const llmConfig = input.llmConfig === undefined ? loadLlmConfigFromEnv() : input.llmConfig;
+      if (llmConfig) {
+        const llmRes = await classifyIntentWithLlm({
+          message: input.message,
+          reasonCode: reasonCode ?? null,
+          config: llmConfig,
+        });
+        await logLlmUsage(db, {
+          conversationId: leased.id,
+          usage: llmRes.usage,
+          model: llmRes.model ?? llmConfig.model,
+          ok: llmRes.ok,
+          error: llmRes.ok ? null : llmRes.error,
+        });
+        await appendEvent(db, {
+          tenantId: leased.tenant_id,
+          awb: leased.awb,
+          conversationId: leased.id,
+          type: "llm_classify",
+          detail: {
+            ok: llmRes.ok,
+            intent: llmRes.ok ? llmRes.value.intent : null,
+            error: llmRes.ok ? null : llmRes.error,
+            model: llmRes.model ?? llmConfig.model,
+          },
+        }).catch(() => { /* non-fatal */ });
+        if (llmRes.ok) {
+          const llmEngineOut = handleMessage({
+            state: engineInputState,
+            message: input.message,
+            now: input.now,
+            reasonCode,
+            mode: leased.mode === "human" ? "human" : "bot",
+            pincodeCheck: input.pincodeCheck ?? null,
+            llm: {
+              intent: llmRes.value.intent,
+              confidence: llmRes.value.confidence,
+              dayOffset: llmRes.value.day_offset ?? null,
+              slot: llmRes.value.slot ?? null,
+            },
+          });
+          // Use LLM result only if it resolved the ambiguity; otherwise keep rules-only result.
+          if (llmEngineOut.debug?.reason !== "not_understood") {
+            engineOut = llmEngineOut;
+          }
+        }
+        // LLM down/invalid => rules-only result remains (ask again / handoff by rules).
       }
     }
 
