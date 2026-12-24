@@ -272,6 +272,7 @@ Live smoke check run on 24 Dec 2026: `/api/health` returned `ok: true` with DB o
 - [docs/ai-usage-log.md](./docs/ai-usage-log.md) — AI assistance and verification log
 - [docs/review-layers-1-4.md](./docs/review-layers-1-4.md), [docs/compatibility-layers-1-5.md](./docs/compatibility-layers-1-5.md) — historical review snapshots (kept as audit trail)
 - Screenshots and diagrams: [docs/images/](./docs/images/)
+- [docs/diagrams.md](./docs/diagrams.md) — mermaid flowcharts, graph definitions, and visual asset index
 
 ## AI usage
 
