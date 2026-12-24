@@ -1,7 +1,19 @@
 ﻿"use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { OpsHeader } from "@/components/ops-header";
+import { OpsLoginCard } from "@/components/ops-login";
+import {
+  formatAge,
+  formatFullDate,
+  formatLanguage,
+  humanizeCode,
+  queueStatusDot,
+  queueStatusLabel,
+  queueStatusTone,
+  type QueueStatus,
+} from "@/lib/ui/format";
 
 type ConversationItem = {
   id: string;
@@ -12,11 +24,14 @@ type ConversationItem = {
   state?: string | null;
   status?: string | null;
   needs_human?: boolean | null;
-  last_reason?: string | null;
   why?: string | null;
+  last_reason?: string | null;
+  handoff_reason?: string | null;
   updated_at?: string | null;
   created_at?: string | null;
   last_message_at?: string | null;
+  contacted_at?: string | null;
+  resolved_at?: string | null;
 };
 
 type ConversationsResponse = {
@@ -33,107 +48,42 @@ type MetricsResponse = {
 const TABS = ["Needs human", "Waiting", "Rescued", "RTO", "All"] as const;
 type Tab = (typeof TABS)[number];
 
-function getPassword() {
+function getStoredPassword() {
   if (typeof window === "undefined") return "";
   return window.sessionStorage.getItem("ops_password") || "";
 }
 
-function setPassword(v: string) {
+function storePassword(v: string) {
   if (typeof window === "undefined") return;
   window.sessionStorage.setItem("ops_password", v);
 }
 
-function clearPassword() {
+function clearStoredPassword() {
   if (typeof window === "undefined") return;
   window.sessionStorage.removeItem("ops_password");
 }
 
-function fmtAge(iso?: string | null) {
-  if (!iso) return "-";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "-";
-  const diffMs = Date.now() - d.getTime();
-  const mins = Math.max(0, Math.floor(diffMs / 60000));
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ${mins % 60}m ago`;
-  const days = Math.floor(hrs / 24);
-  return `${days}d ${hrs % 24}h ago`;
-}
-
-function fmtDate(iso?: string | null) {
-  if (!iso) return "-";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "-";
-  return d.toLocaleString();
-}
-
-function normState(v?: string | null) {
-  return (v || "").toUpperCase();
-}
-
-function statusLabel(item: ConversationItem) {
-  const s = normState(item.state || item.status);
-  if (s === "HANDOFF" || s === "NEEDS_HUMAN" || item.needs_human) return "Needs human";
-  if (s === "DONE" || s === "RESCUED") return "Rescued";
-  if (s === "RTO" || s === "RTO_CONFIRMED") return "RTO";
-  if (s === "OPTED_OUT" || s === "CLOSED") return "Closed";
-  if (s) return "Waiting";
-  return "Unknown";
-}
-
-function statusTone(label: string) {
-  switch (label) {
-    case "Needs human": return "bg-red-100 text-red-800 border-red-200";
-    case "Rescued": return "bg-green-100 text-green-800 border-green-200";
-    case "RTO": return "bg-slate-100 text-slate-800 border-slate-200";
-    case "Closed": return "bg-slate-100 text-slate-700 border-slate-200";
-    case "Waiting": return "bg-amber-100 text-amber-800 border-amber-200";
-    default: return "bg-slate-100 text-slate-700 border-slate-200";
-  }
-}
-
-function tabMatch(tab: Tab, item: ConversationItem) {
-  const label = statusLabel(item);
+function tabMatch(tab: Tab, label: QueueStatus) {
   if (tab === "All") return true;
-  if (tab === "Needs human") return label === "Needs human";
-  if (tab === "Waiting") return label === "Waiting";
-  if (tab === "Rescued") return label === "Rescued";
-  if (tab === "RTO") return label === "RTO";
-  return true;
+  return label === tab;
 }
 
-function asMetricNumber(v: unknown) {
-  if (typeof v === "number" && Number.isFinite(v)) return v;
-  if (typeof v === "string" && v.trim() !== "" && !Number.isNaN(Number(v))) return Number(v);
-  return null;
+function whyFor(item: ConversationItem): string {
+  const label = queueStatusLabel(item);
+  const raw = item.why || item.handoff_reason || item.last_reason;
+  if (raw) return humanizeCode(raw);
+  if (label === "Needs human") return "Needs human review";
+  return "—";
 }
 
-function metricEntries(metrics: Record<string, unknown> | null) {
-  if (!metrics) return [] as { key: string; label: string; value: string }[];
-  const preferred = [
-    ["total", "Total NDRs"],
-    ["needs_human", "Needs human"],
-    ["waiting", "Waiting"],
-    ["rescued", "Rescued"],
-    ["rto", "RTO"],
-    ["resolved", "Resolved"],
-    ["opted_out", "Opted out"],
-  ] as const;
-  const out: { key: string; label: string; value: string }[] = [];
-  for (const [key, label] of preferred) {
-    if (key in metrics) {
-      const n = asMetricNumber(metrics[key]);
-      out.push({ key, label, value: n === null ? String(metrics[key]) : String(n) });
-    }
-  }
-  for (const [key, value] of Object.entries(metrics)) {
-    if (preferred.some((p) => p[0] === key)) continue;
-    if (value && typeof value === "object") continue;
-    const n = asMetricNumber(value);
-    out.push({ key, label: key.replace(/_/g, " "), value: n === null ? String(value) : String(n) });
-  }
-  return out.slice(0, 8);
+function itemActivityIso(item: ConversationItem): string | null {
+  return item.last_message_at || item.updated_at || item.contacted_at || item.created_at || null;
+}
+
+function asMetricNumber(value: unknown): number {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "" && !Number.isNaN(Number(value))) return Number(value);
+  return 0;
 }
 
 export default function OpsPage() {
@@ -148,21 +98,26 @@ export default function OpsPage() {
   const [metricsError, setMetricsError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("Needs human");
   const [query, setQuery] = useState("");
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const loadingRef = useRef(false);
 
   useEffect(() => {
-    const p = getPassword();
-    if (p) {
-      setPasswordState(p);
-      setPasswordInput(p);
+    const stored = getStoredPassword();
+    if (stored) {
+      setPasswordState(stored);
+      setPasswordInput(stored);
       setAuthed(true);
     }
   }, []);
 
-  async function loadAll(pw: string) {
-    setLoading(true);
-    setMetricsLoading(true);
-    setError(null);
-    setMetricsError(null);
+  const loadAll = useCallback(async (pw: string, options?: { silent?: boolean }) => {
+    const silent = Boolean(options?.silent);
+    if (silent && loadingRef.current) return;
+    loadingRef.current = true;
+    if (!silent) {
+      setLoading(true);
+      setMetricsLoading(true);
+    }
     try {
       const headers = { "x-ops-password": pw };
       const [convRes, metricsRes] = await Promise.all([
@@ -171,53 +126,75 @@ export default function OpsPage() {
       ]);
 
       if (convRes.status === 401 || convRes.status === 403) {
+        clearStoredPassword();
         setAuthed(false);
-        clearPassword();
-        setError("Wrong password or access denied. Enter the ops password to continue.");
+        setPasswordState("");
         setItems([]);
-      } else {
-        const convJson = (await convRes.json().catch(() => null)) as ConversationsResponse | null;
-        if (!convRes.ok) throw new Error((convJson && convJson.error) || `Could not load conversations (${convRes.status})`);
-        setItems(Array.isArray(convJson?.items) ? convJson!.items! : []);
-        setAuthed(true);
-        setPassword(pw);
-        setPasswordState(pw);
+        setMetrics(null);
+        setError("Wrong password or access denied. Enter the ops password to continue.");
+        return;
       }
 
+      const convJson = (await convRes.json().catch(() => null)) as ConversationsResponse | null;
+      if (!convRes.ok) {
+        throw new Error((convJson && convJson.error) || `Could not load conversations (${convRes.status})`);
+      }
+      setItems(Array.isArray(convJson?.items) ? convJson!.items! : []);
+      setError(null);
+      setLastUpdated(new Date());
+
       if (metricsRes.status === 401 || metricsRes.status === 403) {
-        setMetrics(null);
         setMetricsError("Metrics unavailable (unauthorized).");
       } else {
         const metricsJson = (await metricsRes.json().catch(() => null)) as MetricsResponse | null;
         if (!metricsRes.ok) {
           setMetricsError((metricsJson && metricsJson.error) || `Could not load metrics (${metricsRes.status})`);
         } else {
-          setMetrics(metricsJson && metricsJson.metrics && typeof metricsJson.metrics === "object" ? metricsJson.metrics : null);
+          setMetrics(
+            metricsJson && metricsJson.metrics && typeof metricsJson.metrics === "object"
+              ? metricsJson.metrics
+              : null,
+          );
+          setMetricsError(null);
         }
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load ops data.");
+      if (!silent) {
+        setError(e instanceof Error ? e.message : "Could not load ops data.");
+      }
     } finally {
-      setLoading(false);
-      setMetricsLoading(false);
+      loadingRef.current = false;
+      if (!silent) {
+        setLoading(false);
+        setMetricsLoading(false);
+      }
     }
-  }
+  }, []);
 
   useEffect(() => {
     if (authed && password) {
       void loadAll(password);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authed]);
+  }, [authed, password, loadAll]);
+
+  useEffect(() => {
+    if (!authed || !password) return;
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void loadAll(password, { silent: true });
+      }
+    }, 30_000);
+    return () => window.clearInterval(interval);
+  }, [authed, password, loadAll]);
 
   const counts = useMemo(() => {
     const c: Record<Tab, number> = { "Needs human": 0, Waiting: 0, Rescued: 0, RTO: 0, All: items.length };
     for (const item of items) {
-      const label = statusLabel(item);
-      if (label === "Needs human") c["Needs human"]++;
-      if (label === "Waiting") c.Waiting++;
-      if (label === "Rescued") c.Rescued++;
-      if (label === "RTO") c.RTO++;
+      const label = queueStatusLabel(item);
+      if (label === "Needs human") c["Needs human"] += 1;
+      if (label === "Waiting") c.Waiting += 1;
+      if (label === "Rescued") c.Rescued += 1;
+      if (label === "RTO") c.RTO += 1;
     }
     return c;
   }, [items]);
@@ -225,160 +202,276 @@ export default function OpsPage() {
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return items
-      .filter((item) => tabMatch(tab, item))
+      .filter((item) => tabMatch(tab, queueStatusLabel(item)))
       .filter((item) => {
         if (!q) return true;
-        const hay = [item.awb, item.brand, item.reason_code, item.language, item.state, item.status, item.why, item.last_reason, item.id]
+        const hay = [
+          item.awb,
+          item.brand,
+          item.reason_code,
+          item.language,
+          item.state,
+          item.status,
+          item.why,
+          item.last_reason,
+          item.handoff_reason,
+          item.id,
+        ]
           .filter(Boolean)
           .join(" ")
           .toLowerCase();
         return hay.includes(q);
       })
       .sort((a, b) => {
-        const at = new Date(a.last_message_at || a.updated_at || a.created_at || 0).getTime();
-        const bt = new Date(b.last_message_at || b.updated_at || b.created_at || 0).getTime();
-        if (tab === "Needs human") return at - bt; // oldest first
+        const at = new Date(itemActivityIso(a) || 0).getTime();
+        const bt = new Date(itemActivityIso(b) || 0).getTime();
+        if (tab === "Needs human") return at - bt; // oldest waiting first
         return bt - at;
       });
   }, [items, tab, query]);
+
+  const metricCards = useMemo(() => {
+    if (!metrics) return [];
+    const n = (key: string) => asMetricNumber(metrics[key]);
+    const tokensIn = n("token_input_sum");
+    const tokensOut = n("token_output_sum");
+    const tokensTotal = n("token_total_sum") || tokensIn + tokensOut;
+    const cost = n("llm_cost_usd_sum");
+    const pending = n("pending_handoff");
+    return [
+      { key: "contacted", label: "Contacted", value: n("contacted").toLocaleString(), hint: "NDRs reached", tone: "plain" },
+      { key: "resolved", label: "Resolved", value: n("resolved").toLocaleString(), hint: "Closed outcomes", tone: "plain" },
+      { key: "rescued", label: "Rescued", value: n("rescued").toLocaleString(), hint: "TMS write confirmed", tone: "good" },
+      {
+        key: "pending_handoff",
+        label: "Needs desk",
+        value: pending.toLocaleString(),
+        hint: "Waiting for a human",
+        tone: pending > 0 ? "warn" : "plain",
+      },
+      {
+        key: "tokens",
+        label: "Tokens",
+        value: tokensTotal.toLocaleString(),
+        hint: `${tokensIn.toLocaleString()} in / ${tokensOut.toLocaleString()} out`,
+        tone: "plain",
+      },
+      {
+        key: "cost",
+        label: "LLM cost",
+        value: cost > 0 ? `$${cost.toFixed(4)}` : "$0.00",
+        hint: "Measured usage",
+        tone: "plain",
+      },
+    ];
+  }, [metrics]);
 
   function onLogin(e: React.FormEvent) {
     e.preventDefault();
     const p = passwordInput.trim();
     if (!p) return;
+    setError(null);
+    storePassword(p);
     setPasswordState(p);
-    setPassword(p);
     setAuthed(true);
-    void loadAll(p);
   }
 
-  function logout() {
-    clearPassword();
+  function onSignOut() {
+    clearStoredPassword();
     setPasswordState("");
     setPasswordInput("");
     setAuthed(false);
     setItems([]);
     setMetrics(null);
     setError(null);
+    setMetricsError(null);
+    setLastUpdated(null);
   }
 
+  function clearFilters() {
+    setQuery("");
+    setTab("All");
+  }
+
+  const updatedLabel = lastUpdated
+    ? lastUpdated.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    : null;
+
   return (
-    <main className="mx-auto min-h-screen max-w-7xl px-4 py-6 sm:px-6 sm:py-10">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-sm font-semibold uppercase tracking-wide text-accent">Ops Console</p>
-          <h1 className="mt-2 text-2xl font-semibold text-ink sm:text-3xl">NDR rescue queue</h1>
-          <p className="mt-2 max-w-2xl text-sm text-muted">
-            See conversations that need help, review what happened, and take over safely.
-          </p>
-        </div>
-        {authed && (
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => void loadAll(password)}
-              className="inline-flex min-h-11 items-center rounded-card border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-ink"
-            >
-              Refresh
-            </button>
-            <button
-              type="button"
-              onClick={logout}
-              className="inline-flex min-h-11 items-center rounded-card border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-muted"
-            >
-              Sign out
-            </button>
-          </div>
-        )}
-      </div>
+    <div className="min-h-screen bg-paper">
+      <OpsHeader
+        onRefresh={authed ? () => void loadAll(password) : undefined}
+        onSignOut={authed ? onSignOut : undefined}
+        busy={loading}
+      />
 
-      {!authed && (
-        <section className="mt-8 max-w-md rounded-card border border-slate-200 bg-white p-5">
-          <h2 className="text-base font-semibold text-ink">Ops access</h2>
-          <p className="mt-2 text-sm text-muted">Enter the ops password to view conversations and metrics.</p>
-          <form onSubmit={onLogin} className="mt-4 space-y-3">
-            <label htmlFor="ops-password" className="block text-sm font-medium text-ink">Password</label>
-            <input
-              id="ops-password"
-              type="password"
-              value={passwordInput}
-              onChange={(e) => setPasswordInput(e.target.value)}
-              className="min-h-11 w-full rounded-card border border-slate-300 px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
-              autoComplete="current-password"
-              placeholder="Enter ops password"
+      {!authed ? (
+        <main className="relative overflow-hidden">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-route-grid opacity-50 [mask-image:linear-gradient(to_bottom,black,transparent_90%)]"
+          />
+          <div className="relative mx-auto max-w-6xl px-4 sm:px-6">
+            <OpsLoginCard
+              title="Ops console"
+              description="Review conversations that need a human, see why they paused, and take over safely. Enter the shared ops password to open the queue."
+              passwordInput={passwordInput}
+              onPasswordChange={setPasswordInput}
+              onSubmit={onLogin}
+              error={error}
+              submitLabel="Open console"
             />
-            {error && <p className="text-sm text-red-700" role="alert">{error}</p>}
-            <button
-              type="submit"
-              className="inline-flex min-h-11 items-center rounded-card bg-accent px-4 py-2 text-sm font-medium text-white"
-            >
-              Open console
-            </button>
-          </form>
-        </section>
-      )}
+          </div>
+        </main>
+      ) : (
+        <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <p className="text-sm font-semibold text-accent">Ops console</p>
+              <h1 className="mt-1 text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
+                Rescue queue
+              </h1>
+              <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
+                Needs-human cases come first, oldest waiting at the top. Review the timeline, take over to
+                reply, and release back to the bot when the desk is done.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+              {updatedLabel && <span>Updated {updatedLabel}</span>}
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-2.5 py-1">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+                Auto-refresh every 30s
+              </span>
+            </div>
+          </div>
 
-      {authed && (
-        <>
-          <section className="mt-6" aria-label="Metrics">
-            {metricsLoading && <p className="text-sm text-muted">Loading metrics...</p>}
-            {!metricsLoading && metricsError && (
-              <div className="rounded-card border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">{metricsError}</div>
-            )}
-            {!metricsLoading && !metricsError && metrics && (
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
-                {metricEntries(metrics).map((m) => (
-                  <div key={m.key} className="rounded-card border border-slate-200 bg-white p-4">
-                    <p className="text-xs font-medium uppercase tracking-wide text-muted">{m.label}</p>
-                    <p className="mt-2 text-2xl font-semibold text-ink">{m.value}</p>
+          <section className="mt-6" aria-label="Rescue metrics">
+            {metricsLoading && (
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <div key={i} className="rounded-card border border-line bg-white p-4">
+                    <div className="h-3 w-16 animate-pulse rounded bg-slate-200" />
+                    <div className="mt-3 h-8 w-12 animate-pulse rounded bg-slate-200" />
+                    <div className="mt-2 h-3 w-24 animate-pulse rounded bg-slate-100" />
                   </div>
                 ))}
-                {metricEntries(metrics).length === 0 && (
-                  <div className="col-span-full rounded-card border border-slate-200 bg-white p-4 text-sm text-muted">
-                    No metrics available yet.
+              </div>
+            )}
+            {!metricsLoading && metricsError && (
+              <div className="rounded-card border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                {metricsError}
+              </div>
+            )}
+            {!metricsLoading && !metricsError && metricCards.length > 0 && (
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+                {metricCards.map((m) => (
+                  <div
+                    key={m.key}
+                    className={`rounded-card border p-4 ${
+                      m.tone === "good"
+                        ? "border-emerald-200 bg-emerald-50/60"
+                        : m.tone === "warn"
+                          ? "border-red-200 bg-red-50/60"
+                          : "border-line bg-white"
+                    }`}
+                  >
+                    <p className="text-xs font-medium text-muted">{m.label}</p>
+                    <p className="mt-1.5 font-display text-3xl leading-none tracking-tight text-ink">
+                      {m.value}
+                    </p>
+                    <p className="mt-2 text-[11px] leading-snug text-muted">{m.hint}</p>
                   </div>
-                )}
+                ))}
+              </div>
+            )}
+            {!metricsLoading && !metricsError && metricCards.length === 0 && (
+              <div className="rounded-card border border-line bg-white px-4 py-3 text-sm text-muted">
+                No metrics available yet.
               </div>
             )}
           </section>
 
-          <section className="mt-6 rounded-card border border-slate-200 bg-white">
-            <div className="border-b border-slate-200 p-4">
-              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                <div className="flex flex-wrap gap-2" aria-label="Conversation filters">
-                  {TABS.map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      onClick={() => setTab(t)}
-                      className={`min-h-11 rounded-card px-3 py-2 text-sm font-medium border ${
-                        tab === t ? "bg-accent text-white border-accent" : "bg-white text-ink border-slate-300"
-                      }`}
-                    >
-                      {t} <span className={tab === t ? "text-white/80" : "text-muted"}>({counts[t]})</span>
-                    </button>
-                  ))}
+          <section className="mt-6 overflow-hidden rounded-card border border-line bg-white shadow-card">
+            <div className="border-b border-line p-4 sm:p-5">
+              <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+                <div
+                  className="flex gap-1 overflow-x-auto rounded-xl bg-paper p-1"
+                  role="tablist"
+                  aria-label="Conversation filters"
+                >
+                  {TABS.map((t) => {
+                    const active = tab === t;
+                    return (
+                      <button
+                        key={t}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => setTab(t)}
+                        className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                          active ? "bg-white text-ink shadow-soft" : "text-muted hover:text-ink"
+                        }`}
+                      >
+                        {t}
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold ${
+                            active ? "bg-accent-soft text-accent" : "bg-white/70 text-muted"
+                          }`}
+                        >
+                          {counts[t]}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
-                <div className="w-full lg:max-w-xs">
-                  <label htmlFor="ops-search" className="sr-only">Search conversations</label>
+
+                <div className="relative w-full xl:max-w-xs">
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
+                  >
+                    <circle cx="9" cy="9" r="5.5" stroke="currentColor" strokeWidth="1.6" />
+                    <path d="m13.5 13.5 3 3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                  </svg>
+                  <label htmlFor="ops-search" className="sr-only">
+                    Search conversations
+                  </label>
                   <input
                     id="ops-search"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="Search AWB, brand, reason..."
-                    className="min-h-11 w-full rounded-card border border-slate-300 px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
+                    className="min-h-11 w-full rounded-card border border-line bg-white py-2 pl-9 pr-3 text-sm text-ink placeholder:text-slate-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
                   />
                 </div>
               </div>
             </div>
 
-            {loading && <div className="p-5 text-sm text-muted">Loading conversations...</div>}
+            {loading && (
+              <div className="space-y-3 p-5" aria-label="Loading conversations">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className="flex items-center gap-4 rounded-card border border-line p-4">
+                    <div className="h-4 w-32 animate-pulse rounded bg-slate-200" />
+                    <div className="h-4 w-20 animate-pulse rounded bg-slate-100" />
+                    <div className="ml-auto h-9 w-20 animate-pulse rounded bg-slate-100" />
+                  </div>
+                ))}
+                <p className="sr-only">Loading conversations...</p>
+              </div>
+            )}
+
             {!loading && error && authed && (
               <div className="p-5">
                 <div className="rounded-card border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert">
-                  <p className="font-medium">Could not load conversations</p>
+                  <p className="font-semibold">Could not load conversations</p>
                   <p className="mt-1">{error}</p>
-                  <button type="button" onClick={() => void loadAll(password)} className="mt-3 inline-flex min-h-11 items-center rounded-card bg-accent px-4 py-2 text-white">
+                  <button
+                    type="button"
+                    onClick={() => void loadAll(password)}
+                    className="mt-3 inline-flex min-h-11 items-center rounded-card bg-accent px-4 py-2 font-medium text-white transition-colors hover:bg-accent-dark"
+                  >
                     Try again
                   </button>
                 </div>
@@ -386,71 +479,154 @@ export default function OpsPage() {
             )}
 
             {!loading && !error && filtered.length === 0 && (
-              <div className="p-8 text-center">
-                <h2 className="text-base font-semibold text-ink">No conversations</h2>
-                <p className="mt-2 text-sm text-muted">
-                  {items.length === 0 ? "No NDR conversations found yet." : "No conversations match this filter."}
+              <div className="px-6 py-12 text-center">
+                <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-paper text-lg" aria-hidden="true">
+                  {items.length === 0 ? "📭" : "🔍"}
+                </div>
+                <h2 className="mt-4 text-base font-semibold text-ink">
+                  {items.length === 0 ? "No conversations yet" : "No conversations in this view"}
+                </h2>
+                <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted">
+                  {items.length === 0
+                    ? "Start a rescue from the demo launcher or wait for a webhook/sync NDR to open the first case."
+                    : "Try a different status filter or search term."}
                 </p>
+                {items.length === 0 ? (
+                  <Link
+                    href="/demo"
+                    className="mt-5 inline-flex min-h-11 items-center rounded-card bg-accent px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-accent-dark"
+                  >
+                    Open demo launcher
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={clearFilters}
+                    className="mt-5 inline-flex min-h-11 items-center rounded-card border border-line bg-white px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:border-accent/40 hover:text-accent"
+                  >
+                    Show all conversations
+                  </button>
+                )}
               </div>
             )}
 
             {!loading && !error && filtered.length > 0 && (
-              <div className="overflow-x-auto">
-                <table className="min-w-full text-left text-sm">
-                  <thead className="bg-slate-50 text-xs uppercase tracking-wide text-muted">
-                    <tr>
-                      <th className="px-4 py-3 font-medium">AWB</th>
-                      <th className="px-4 py-3 font-medium">Brand</th>
-                      <th className="px-4 py-3 font-medium">Reason</th>
-                      <th className="px-4 py-3 font-medium">Language</th>
-                      <th className="px-4 py-3 font-medium">Status</th>
-                      <th className="px-4 py-3 font-medium">Why it needs you</th>
-                      <th className="px-4 py-3 font-medium">Age</th>
-                      <th className="px-4 py-3 font-medium">Open</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {filtered.map((item) => {
-                      const label = statusLabel(item);
-                      const why = item.why || item.last_reason || (label === "Needs human" ? "Needs human review" : "-");
-                      return (
-                        <tr key={item.id} className="align-top hover:bg-slate-50">
-                          <td className="px-4 py-3 font-medium text-ink">
-                            <div>{item.awb || "-"}</div>
-                            <div className="mt-1 text-[11px] font-normal text-muted">ID: {item.id.slice(0, 8)}</div>
-                          </td>
-                          <td className="px-4 py-3 text-muted">{item.brand || "-"}</td>
-                          <td className="px-4 py-3 text-muted">{item.reason_code || "-"}</td>
-                          <td className="px-4 py-3 text-muted">{item.language || "-"}</td>
-                          <td className="px-4 py-3">
-                            <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-medium ${statusTone(label)}`}>
-                              {label}
-                            </span>
-                          </td>
-                          <td className="max-w-xs px-4 py-3 text-muted">
-                            <p className="line-clamp-3 break-words" title={why}>{why}</p>
-                          </td>
-                          <td className="px-4 py-3 text-muted" title={fmtDate(item.last_message_at || item.updated_at || item.created_at)}>
-                            {fmtAge(item.last_message_at || item.updated_at || item.created_at)}
-                          </td>
-                          <td className="px-4 py-3">
-                            <Link
-                              href={`/ops/${encodeURIComponent(item.id)}`}
-                              className="inline-flex min-h-11 items-center rounded-card border border-slate-300 px-3 py-2 text-sm font-medium text-ink hover:border-accent hover:text-accent"
-                            >
-                              View
-                            </Link>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+              <div id="conversation-list">
+                {/* Desktop table */}
+                <div className="hidden overflow-x-auto md:block">
+                  <table className="min-w-full text-left text-sm">
+                    <thead className="border-b border-line bg-paper/60 text-xs text-muted">
+                      <tr>
+                        <th className="px-5 py-3 font-medium">Case</th>
+                        <th className="px-4 py-3 font-medium">Status</th>
+                        <th className="px-4 py-3 font-medium">Why it needs you</th>
+                        <th className="px-4 py-3 font-medium">Last activity</th>
+                        <th className="px-5 py-3 text-right font-medium">
+                          <span className="sr-only">Open</span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line/80">
+                      {filtered.map((item) => {
+                        const label = queueStatusLabel(item);
+                        const activity = itemActivityIso(item);
+                        const why = whyFor(item);
+                        return (
+                          <tr key={item.id} className="align-top transition-colors hover:bg-paper/50">
+                            <td className="px-5 py-4">
+                              <Link
+                                href={`/ops/${encodeURIComponent(item.id)}`}
+                                className="font-mono text-sm font-semibold text-ink hover:text-accent"
+                              >
+                                {item.awb || "No AWB"}
+                              </Link>
+                              <p className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-muted">
+                                {item.brand && <span>{item.brand}</span>}
+                                <span>{formatLanguage(item.language)}</span>
+                                <span>{humanizeCode(item.reason_code) || "No reason code"}</span>
+                              </p>
+                              <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                                Case {item.id.slice(0, 8)}
+                              </p>
+                            </td>
+                            <td className="px-4 py-4">
+                              <span
+                                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${queueStatusTone(label)}`}
+                              >
+                                <span className={`h-1.5 w-1.5 rounded-full ${queueStatusDot(label)}`} aria-hidden="true" />
+                                {label}
+                              </span>
+                            </td>
+                            <td className="max-w-xs px-4 py-4 text-ink-soft">
+                              <p className="line-clamp-2 break-words text-sm" title={why}>
+                                {why}
+                              </p>
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-4 text-sm text-muted" title={formatFullDate(activity)}>
+                              {formatAge(activity)}
+                            </td>
+                            <td className="px-5 py-4 text-right">
+                              <Link
+                                href={`/ops/${encodeURIComponent(item.id)}`}
+                                className="inline-flex min-h-10 items-center rounded-card border border-line bg-white px-3.5 py-2 text-sm font-semibold text-ink transition-colors hover:border-accent/50 hover:text-accent"
+                              >
+                                View
+                              </Link>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Mobile cards */}
+                <ul className="divide-y divide-line md:hidden">
+                  {filtered.map((item) => {
+                    const label = queueStatusLabel(item);
+                    const activity = itemActivityIso(item);
+                    const why = whyFor(item);
+                    return (
+                      <li key={item.id} className="p-4">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="truncate font-mono text-sm font-semibold text-ink">
+                              {item.awb || "No AWB"}
+                            </p>
+                            <p className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-muted">
+                              {item.brand && <span>{item.brand}</span>}
+                              <span>{formatLanguage(item.language)}</span>
+                              <span>{humanizeCode(item.reason_code) || "No reason code"}</span>
+                            </p>
+                          </div>
+                          <span
+                            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${queueStatusTone(label)}`}
+                          >
+                            <span className={`h-1.5 w-1.5 rounded-full ${queueStatusDot(label)}`} aria-hidden="true" />
+                            {label}
+                          </span>
+                        </div>
+                        <p className="mt-3 line-clamp-2 text-sm text-ink-soft">{why}</p>
+                        <div className="mt-3 flex items-center justify-between gap-3">
+                          <span className="text-xs text-muted" title={formatFullDate(activity)}>
+                            {formatAge(activity)}
+                          </span>
+                          <Link
+                            href={`/ops/${encodeURIComponent(item.id)}`}
+                            className="inline-flex min-h-10 items-center rounded-card border border-line bg-white px-3.5 py-2 text-sm font-semibold text-ink transition-colors hover:border-accent/50 hover:text-accent"
+                          >
+                            View case
+                          </Link>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
               </div>
             )}
           </section>
-        </>
+        </main>
       )}
-    </main>
+    </div>
   );
 }

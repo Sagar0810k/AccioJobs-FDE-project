@@ -187,6 +187,37 @@ export async function insertOutboxIntent(
 
 export type ClaimedOutboxRow = OutboxRow & { claim_token: string };
 
+export async function claimOutboxRowById(
+  db: DbQueryer,
+  input: { id: number; now: Date; claimToken?: string },
+): Promise<ClaimedOutboxRow | null> {
+  const claimToken = input.claimToken ?? randomUUID();
+  const nowIso = input.now.toISOString();
+  const res = await db.query<OutboxRow>(
+    `update outbox
+     set status = 'processing',
+         claimed_at = $2::timestamptz,
+         last_attempt_at = $2::timestamptz,
+         claim_token = $3,
+         tries = tries + 1
+     where id = $1
+       and status = 'pending'
+       and (next_retry_at is null or next_retry_at <= $2::timestamptz)
+     returning *`,
+    [input.id, nowIso, claimToken],
+  );
+  const row = res.rows[0];
+  return row ? { ...row, claim_token: claimToken } : null;
+}
+
+export async function getOutboxRowById(
+  db: DbQueryer,
+  id: number,
+): Promise<OutboxRow | null> {
+  const res = await db.query<OutboxRow>(`select * from outbox where id = $1 limit 1`, [id]);
+  return res.rows[0] ?? null;
+}
+
 export async function claimOutboxBatch(
   db: DbQueryer,
   input: { limit: number; now?: Date; claimToken?: string; staleProcessingMs?: number },
@@ -239,22 +270,23 @@ export async function claimOutboxBatch(
 export async function markOutboxDone(
   db: DbQueryer,
   input: { id: number; claimToken?: string },
-): Promise<void> {
+): Promise<boolean> {
   if (input.claimToken) {
-    await db.query(
+    const res = await db.query(
       `update outbox
        set status = 'done', claimed_at = null, claim_token = null, last_error = null
        where id = $1 and claim_token = $2`,
       [input.id, input.claimToken],
     );
-    return;
+    return (res.rowCount ?? 0) > 0;
   }
-  await db.query(
+  const res = await db.query(
     `update outbox
      set status = 'done', claimed_at = null, claim_token = null, last_error = null
      where id = $1`,
     [input.id],
   );
+  return (res.rowCount ?? 0) > 0;
 }
 
 export function nextOutboxRetryAt(tries: number, now: Date): Date {
@@ -269,11 +301,11 @@ export function nextOutboxRetryAt(tries: number, now: Date): Date {
 export async function markOutboxRetry(
   db: DbQueryer,
   input: { id: number; claimToken?: string; error: string; nextRetryAt?: Date | null },
-): Promise<void> {
+): Promise<boolean> {
   const nextRetryAt = input.nextRetryAt ?? null;
   const err = input.error.slice(0, 500);
   if (input.claimToken) {
-    await db.query(
+    const res = await db.query(
       `update outbox
        set status = 'pending',
            claimed_at = null,
@@ -283,9 +315,9 @@ export async function markOutboxRetry(
        where id = $1 and claim_token = $4`,
       [input.id, err, nextRetryAt ? nextRetryAt.toISOString() : null, input.claimToken],
     );
-    return;
+    return (res.rowCount ?? 0) > 0;
   }
-  await db.query(
+  const res = await db.query(
     `update outbox
      set status = 'pending',
          claimed_at = null,
@@ -295,26 +327,28 @@ export async function markOutboxRetry(
      where id = $1`,
     [input.id, err, nextRetryAt ? nextRetryAt.toISOString() : null],
   );
+  return (res.rowCount ?? 0) > 0;
 }
 
 export async function markOutboxFailedTerminal(
   db: DbQueryer,
   input: { id: number; claimToken?: string; error: string },
-): Promise<void> {
+): Promise<boolean> {
   const err = input.error.slice(0, 500);
   if (input.claimToken) {
-    await db.query(
+    const res = await db.query(
       `update outbox
        set status = 'failed', claimed_at = null, claim_token = null, last_error = $2
        where id = $1 and claim_token = $3`,
       [input.id, err, input.claimToken],
     );
-    return;
+    return (res.rowCount ?? 0) > 0;
   }
-  await db.query(
+  const res = await db.query(
     `update outbox
      set status = 'failed', claimed_at = null, claim_token = null, last_error = $2
      where id = $1`,
     [input.id, err],
   );
+  return (res.rowCount ?? 0) > 0;
 }

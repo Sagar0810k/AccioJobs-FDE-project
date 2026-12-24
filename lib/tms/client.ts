@@ -77,8 +77,22 @@ export function createTmsClient(options: TmsClientOptions) {
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       if (options.limiter) {
-        const waitMs = await options.limiter.take(tenantKey);
-        if (waitMs > 0) await sleep(waitMs);
+        // take() only records a token when it returns 0. If rate-limited, wait and retry
+        // until a token is actually acquired (never send an unrecorded request).
+        let acquired = false;
+        for (let waitAttempt = 0; waitAttempt < 50; waitAttempt++) {
+          const waitMs = await options.limiter.take(tenantKey);
+          if (waitMs <= 0) {
+            acquired = true;
+            break;
+          }
+          await sleep(waitMs);
+        }
+        if (!acquired) {
+          const err: TmsError = new Error("TMS rate limiter did not release a token");
+          err.retryable = true;
+          throw err;
+        }
       }
 
       const controller = new AbortController();

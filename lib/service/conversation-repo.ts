@@ -56,8 +56,16 @@ export async function getConversationById(
   db: DbQueryer,
   id: string,
 ): Promise<ConversationRow | null> {
-  const res = await db.query<ConversationRow>(`select * from conversations where id = $1 limit 1`, [id]);
-  return res.rows[0] ?? null;
+  try {
+    const res = await db.query<ConversationRow>(`select * from conversations where id = $1 limit 1`, [id]);
+    return res.rows[0] ?? null;
+  } catch (err) {
+    // Malformed uuid (22P02) is a lookup miss, not a server error.
+    if (err && typeof err === "object" && (err as { code?: unknown }).code === "22P02") {
+      return null;
+    }
+    throw err;
+  }
 }
 
 export async function getConversationByTenantNdr(
@@ -129,9 +137,18 @@ export async function acquireConversationLease(
 
 export async function releaseConversationLease(
   db: DbQueryer,
-  input: { conversationId: string },
-): Promise<void> {
-  await db.query(`update conversations set locked_until = null where id = $1`, [input.conversationId]);
+  input: { conversationId: string; lockedUntil?: string | null },
+): Promise<boolean> {
+  if (input.lockedUntil) {
+    // Fencing: only the request that still owns this exact lease may release it.
+    const res = await db.query(
+      `update conversations set locked_until = null where id = $1 and locked_until = $2::timestamptz`,
+      [input.conversationId, input.lockedUntil],
+    );
+    return (res.rowCount ?? 0) > 0;
+  }
+  const res = await db.query(`update conversations set locked_until = null where id = $1`, [input.conversationId]);
+  return (res.rowCount ?? 0) > 0;
 }
 
 export async function insertMessage(

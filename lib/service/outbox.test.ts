@@ -1,9 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { actionToOutbox } from "@/lib/agent/engine";
 import {
   agentActionToTmsIntent,
   buildOutboxIdempotencyKey,
   canonicalJson,
+  claimOutboxRowById,
+  markOutboxDone,
+  markOutboxFailedTerminal,
+  markOutboxRetry,
   nextOutboxRetryAt,
 } from "./outbox";
 
@@ -119,5 +123,45 @@ describe("nextOutboxRetryAt", () => {
     expect(nextOutboxRetryAt(3, now).toISOString()).toBe("2025-12-23T10:00:04.000Z");
     // exp capped at 8 => 256s, also under 5min max
     expect(nextOutboxRetryAt(99, now).toISOString()).toBe("2025-12-23T10:04:16.000Z");
+  });
+});
+
+describe("claimOutboxRowById and fenced status updates", () => {
+  const now = new Date("2026-12-24T10:00:00Z");
+
+  it("claims a single pending row with processing status and tries increment", async () => {
+    const fakeRow = { id: 7, status: "processing", tries: 2 };
+    const db = { query: vi.fn().mockResolvedValue({ rows: [fakeRow], rowCount: 1 }) };
+    const claimed = await claimOutboxRowById(db as unknown as import("pg").Pool, { id: 7, now });
+    expect(claimed).toMatchObject({ id: 7, tries: 2, status: "processing" });
+    expect(claimed?.claim_token).toBeTruthy();
+    const [sql, params] = db.query.mock.calls[0] as [string, unknown[]];
+    expect(sql).toContain("status = 'pending'");
+    expect(sql).toContain("next_retry_at is null or next_retry_at <= $2::timestamptz");
+    expect(params[0]).toBe(7);
+    expect(params[1]).toBe(now.toISOString());
+    expect(params[2]).toBe(claimed?.claim_token);
+  });
+
+  it("returns null when row is already claimed or not due", async () => {
+    const db = { query: vi.fn().mockResolvedValue({ rows: [], rowCount: 0 }) };
+    await expect(claimOutboxRowById(db as unknown as import("pg").Pool, { id: 7, now })).resolves.toBeNull();
+  });
+
+  it("mark helpers return false when the claim token is stale (0 rows updated)", async () => {
+    const db = { query: vi.fn().mockResolvedValue({ rowCount: 0 }) };
+    await expect(markOutboxDone(db as unknown as import("pg").Pool, { id: 7, claimToken: "old" })).resolves.toBe(false);
+    await expect(markOutboxRetry(db as unknown as import("pg").Pool, { id: 7, claimToken: "old", error: "x" })).resolves.toBe(false);
+    await expect(markOutboxFailedTerminal(db as unknown as import("pg").Pool, { id: 7, claimToken: "old", error: "x" })).resolves.toBe(false);
+    for (const call of db.query.mock.calls) {
+      expect(call[0]).toContain("claim_token");
+    }
+  });
+
+  it("mark helpers return true when the claim owner updates the row", async () => {
+    const db = { query: vi.fn().mockResolvedValue({ rowCount: 1 }) };
+    await expect(markOutboxDone(db as unknown as import("pg").Pool, { id: 7, claimToken: "mine" })).resolves.toBe(true);
+    await expect(markOutboxRetry(db as unknown as import("pg").Pool, { id: 7, claimToken: "mine", error: "x" })).resolves.toBe(true);
+    await expect(markOutboxFailedTerminal(db as unknown as import("pg").Pool, { id: 7, claimToken: "mine", error: "x" })).resolves.toBe(true);
   });
 });

@@ -45,6 +45,7 @@ export async function POST(request: Request) {
     const result = await startOrGetConversationForNdr({ awb, tmsApiKey });
     return NextResponse.json({
       conversation_id: result.conversationId,
+      chat_url: result.chatUrl,
       messages: result.messages,
     });
   } catch (err) {

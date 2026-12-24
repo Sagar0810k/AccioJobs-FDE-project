@@ -1,7 +1,9 @@
-﻿# Review: Layers 1-4 (Scalability, Safety, Readiness)
+# Review: Layers 1-4 (Scalability, Safety, Readiness)
 
 Date: 2025-12-23
 Source: main-agent checks + `architect` review (`ses_d5c5f97fcffeD8PwJfzUiZSY7I`) + `reviewer` review (`ses_d5c5f97fbffeBszTNUGNV57jdL`) + `breaker` findings.
+
+> **Status: historical snapshot.** This review was written before Layers 5–11. The functional, safety, and test gaps listed below were addressed in later layers; see [docs/handover.md](./handover.md) and [docs/compatibility-layers-1-5.md](./compatibility-layers-1-5.md) for closure notes.
 
 ## Baseline checks
 - `npm run typecheck` PASS

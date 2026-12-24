@@ -11,17 +11,6 @@ import { createTenantTmsRuntime } from "./tms-runtime";
 import { ensureTenant, getTenantApiKey, upsertShipment, upsertTenantApiKey } from "./sync-db";
 import { createConversation, getConversationById, getConversationByTenantNdr, insertMessage, listMessages } from "./conversation-repo";
 
-async function getExistingEvalConversationByTenantAwb(
-  db: Pick<Pool, "query">,
-  input: { tenantId: string; awb: string },
-): Promise<{ id: string } | null> {
-  if (typeof (db as unknown as { query?: unknown }).query !== "function") return null;
-  const res = await db.query<{ id: string }>(
-    `select id from conversations where tenant_id = $1 and awb = $2 order by created_at desc limit 1`,
-    [input.tenantId, input.awb],
-  );
-  return res.rows[0] ?? null;
-}
 import { handleInboundMessage } from "./orchestrator";
 
 type NdrLike = {
@@ -130,8 +119,23 @@ export async function loadNdrShipmentFromTms(input: {
 
 export type StartEvalConversationResult = {
   conversationId: string;
+  chatUrl: string | null;
   messages: Array<{ text: string }>;
 };
+
+function toEvalStartResult(
+  conversation: { id: string; public_token?: unknown },
+  messages: Array<{ text: string }>,
+): StartEvalConversationResult {
+  const publicToken = typeof conversation.public_token === "string" && conversation.public_token
+    ? conversation.public_token
+    : null;
+  return {
+    conversationId: conversation.id,
+    chatUrl: publicToken ? `/c/${publicToken}` : null,
+    messages,
+  };
+}
 
 function isUniqueViolation(err: unknown): boolean {
   return !!err && typeof err === "object" && (err as { code?: unknown }).code === "23505";
@@ -172,17 +176,6 @@ export async function startOrGetConversationForNdr(input: {
     tmsClient = runtime.tmsClient;
   }
 
-  // Idempotent fast path: if this tenant already has a conversation for this AWB, return it
-  // without requiring TMS availability. Refresh stored key (same key hash => same tenant) so
-  // follow-up eval messages can execute TMS writes even if prior row was marker/missing.
-  const existingByAwb = await getExistingEvalConversationByTenantAwb(db, { tenantId, awb });
-  if (existingByAwb) {
-    await ensureTenant(tenantId);
-    await upsertTenantApiKey(tenantId, input.tmsApiKey);
-    const messages = await getOpeningBotMessages(db, existingByAwb.id);
-    return { conversationId: existingByAwb.id, messages };
-  }
-
   const shipment = await loadNdrShipmentFromTms({ awb, tmsClient, tenantId });
   if (!shipment) throw new Error("ndr_not_found");
 
@@ -211,7 +204,7 @@ export async function startOrGetConversationForNdr(input: {
   const existing = await getConversationByTenantNdr(db, { tenantId, ndrId: shipment.ndrId });
   if (existing) {
     const messages = await getOpeningBotMessages(db, existing.id);
-    return { conversationId: existing.id, messages };
+    return toEvalStartResult(existing, messages);
   }
 
   const language = normalizeLanguage(shipment.preferredLanguage);
@@ -230,7 +223,7 @@ export async function startOrGetConversationForNdr(input: {
         if (existingTx) {
           await client.query("rollback");
           const messages = await getOpeningBotMessages(db, existingTx.id);
-          return { conversationId: existingTx.id, messages };
+          return toEvalStartResult(existingTx, messages);
         }
         const conversation = await createConversation(client, {
           publicToken: randomUUID(),
@@ -245,14 +238,14 @@ export async function startOrGetConversationForNdr(input: {
         });
         await insertMessage(client, { conversationId: conversation.id, sender: "bot", body, meta: { kind: "opted_out_notice" } });
         await client.query("commit");
-        return { conversationId: conversation.id, messages: [{ text: body }] };
+        return toEvalStartResult(conversation, [{ text: body }]);
       } catch (err) {
         try { await client.query("rollback"); } catch {}
         if (isUniqueViolation(err)) {
           const raced = await getConversationByTenantNdr(db, { tenantId, ndrId: shipment.ndrId });
           if (raced) {
             const messages = await getOpeningBotMessages(db, raced.id);
-            return { conversationId: raced.id, messages };
+            return toEvalStartResult(raced, messages);
           }
         }
         throw err;
@@ -271,7 +264,7 @@ export async function startOrGetConversationForNdr(input: {
     if (existingTx) {
       await client.query("rollback");
       const messages = await getOpeningBotMessages(db, existingTx.id);
-      return { conversationId: existingTx.id, messages };
+      return toEvalStartResult(existingTx, messages);
     }
 
     const conversation = await createConversation(client, {
@@ -294,7 +287,7 @@ export async function startOrGetConversationForNdr(input: {
     });
 
     await client.query("commit");
-    return { conversationId: conversation.id, messages: [{ text: opening.text }] };
+    return toEvalStartResult(conversation, [{ text: opening.text }]);
   } catch (err) {
     try {
       await client.query("rollback");
@@ -305,7 +298,7 @@ export async function startOrGetConversationForNdr(input: {
       const raced = await getConversationByTenantNdr(db, { tenantId, ndrId: shipment.ndrId });
       if (raced) {
         const messages = await getOpeningBotMessages(db, raced.id);
-        return { conversationId: raced.id, messages };
+        return toEvalStartResult(raced, messages);
       }
     }
     throw err;

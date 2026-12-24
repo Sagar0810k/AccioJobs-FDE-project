@@ -5,6 +5,8 @@ type DbQueryer = Pick<Pool, "query">;
 export type OpsConversationSummary = {
   id: string;
   awb: string | null;
+  brand: string | null;
+  language: string | null;
   state: string;
   mode: string;
   last_message_at: string | null;
@@ -136,11 +138,13 @@ export async function listConversationSummaries(
     select
       c.id,
       c.awb,
+      c.language,
       c.state,
       c.mode,
       c.contacted_at,
       c.resolved_at,
       c.handoff_reason,
+      s.brand,
       s.reason_code,
       (
         select max(m.created_at)
@@ -158,6 +162,8 @@ export async function listConversationSummaries(
   const res = await db.query<{
     id: string;
     awb: string | null;
+    brand: string | null;
+    language: string | null;
     state: string;
     mode: string;
     contacted_at: string | null;
@@ -173,6 +179,8 @@ export async function listConversationSummaries(
   const items: OpsConversationSummary[] = page.map((r) => ({
     id: r.id,
     awb: r.awb,
+    brand: r.brand,
+    language: r.language,
     state: r.state,
     mode: r.mode,
     last_message_at: r.last_message_at,
@@ -197,7 +205,7 @@ export async function getConversationDetail(
   db: DbQueryer,
   conversationId: string,
 ): Promise<OpsConversationDetail | null> {
-  const convRes = await db.query<{
+  let convRes: { rows: Array<{
     id: string;
     public_token: string;
     tenant_id: string | null;
@@ -214,7 +222,33 @@ export async function getConversationDetail(
     contacted_at: string | null;
     resolved_at: string | null;
     locked_until: string | null;
-  }>(`select id, public_token, tenant_id, awb, ndr_id, language, state, mode, context, attempts, handoff_reason, reminded_at, last_inbound_at, contacted_at, resolved_at, locked_until from conversations where id = $1 limit 1`, [conversationId]);
+  }> };
+  try {
+    convRes = await db.query<{
+      id: string;
+      public_token: string;
+      tenant_id: string | null;
+      awb: string | null;
+      ndr_id: string | null;
+      language: string | null;
+      state: string;
+      mode: string;
+      context: Record<string, unknown> | null;
+      attempts: number;
+      handoff_reason: string | null;
+      reminded_at: string | null;
+      last_inbound_at: string | null;
+      contacted_at: string | null;
+      resolved_at: string | null;
+      locked_until: string | null;
+    }>(`select id, public_token, tenant_id, awb, ndr_id, language, state, mode, context, attempts, handoff_reason, reminded_at, last_inbound_at, contacted_at, resolved_at, locked_until from conversations where id = $1 limit 1`, [conversationId]);
+  } catch (err) {
+    // Malformed uuid (22P02) is a lookup miss, not a server error.
+    if (err && typeof err === "object" && (err as { code?: unknown }).code === "22P02") {
+      return null;
+    }
+    throw err;
+  }
   const conv = convRes.rows[0];
   if (!conv) return null;
 

@@ -1,0 +1,154 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 860" width="1200" height="860" role="img" aria-labelledby="title desc">
+  <title id="title">One customer turn flow</title>
+  <desc id="desc">A customer message goes through validation, conversation lock, safety checks, rules-first agent core, optional masked LLM fallback, transactional intent/outbox save, idempotent TMS write, and safe reply or handoff.</desc>
+  <defs>
+    <style>
+      .title { font: 700 28px Inter, ui-sans-serif, system-ui, sans-serif; fill: #0F172A; }
+      .subtitle { font: 400 14px Inter, ui-sans-serif, system-ui, sans-serif; fill: #475569; }
+      .step { fill: #FFFFFF; stroke: #E2E8F0; stroke-width: 1.5; rx: 12; filter: url(#shadow); }
+      .step-teal { fill: #F0FDFA; stroke: #99F6E4; stroke-width: 1.5; rx: 12; filter: url(#shadow); }
+      .step-amber { fill: #FFFBEB; stroke: #FDE68A; stroke-width: 1.5; rx: 12; filter: url(#shadow); }
+      .step-red { fill: #FEF2F2; stroke: #FECACA; stroke-width: 1.5; rx: 12; filter: url(#shadow); }
+      .step-green { fill: #ECFDF5; stroke: #A7F3D0; stroke-width: 1.5; rx: 12; filter: url(#shadow); }
+      .n { font: 700 12px Inter, ui-sans-serif, system-ui, sans-serif; fill: #0F766E; }
+      .h { font: 600 14.5px Inter, ui-sans-serif, system-ui, sans-serif; fill: #0F172A; }
+      .t { font: 400 12.3px Inter, ui-sans-serif, system-ui, sans-serif; fill: #475569; }
+      .mono { font: 500 11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #0F766E; }
+      .line { stroke: #94A3B8; stroke-width: 1.8; fill: none; marker-end: url(#arrow); }
+      .line-teal { stroke: #0F766E; stroke-width: 1.8; fill: none; marker-end: url(#arrowTeal); }
+      .branch { stroke: #94A3B8; stroke-width: 1.6; stroke-dasharray: 5 5; fill: none; marker-end: url(#arrow); }
+      .branch-t { font: 600 11.5px Inter, ui-sans-serif, system-ui, sans-serif; fill: #64748B; }
+      .pill { fill: #0F766E; rx: 999; }
+      .pill-t { font: 600 10.5px Inter, ui-sans-serif, system-ui, sans-serif; fill: #FFFFFF; letter-spacing: .4px; }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#94A3B8"/>
+    </marker>
+    <marker id="arrowTeal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#0F766E"/>
+    </marker>
+    <filter id="shadow" x="-8%" y="-8%" width="116%" height="120%">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="1.8" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+  </defs>
+
+  <rect width="1200" height="860" fill="#F8FAFC"/>
+  <text class="title" x="44" y="54">One Customer Turn — Rules First, Confirm Before Write</text>
+  <text class="subtitle" x="44" y="78">Core contract: (state, message, now) → { state, replies, actions }. Pure rules decide; the model only helps with ambiguity.</text>
+
+  <!-- main column left: steps 1-4 -->
+  <rect class="step" x="44" y="108" width="360" height="86"/>
+  <text class="n" x="62" y="132">01 · VALIDATE + RECEIVE</text>
+  <text class="h" x="62" y="154">Inbound message saved with client_id</text>
+  <text class="t" x="62" y="172">Thin route: zod validation, size limits, no secrets echoed.</text>
+
+  <rect class="step" x="44" y="214" width="360" height="78"/>
+  <text class="n" x="62" y="238">02 · LOCK CONVERSATION</text>
+  <text class="h" x="62" y="260">Lease in Postgres — no in-memory state</text>
+  <text class="t" x="62" y="278">Second concurrent turn waits or gets &quot;still working&quot;.</text>
+
+  <rect class="step-red" x="44" y="312" width="360" height="92"/>
+  <text class="n" x="62" y="336">03 · SAFETY SHORT-CIRCUITS</text>
+  <text class="h" x="62" y="358">STOP → OPTED_OUT (immediate, local)</text>
+  <text class="t" x="62" y="376">Human mode → desk only · abuse/promise → safe template</text>
+  <text class="t" x="62" y="392">No TMS write without a clear yes.</text>
+
+  <rect class="step-teal" x="44" y="424" width="360" height="112"/>
+  <text class="n" x="62" y="448">04 · PURE AGENT CORE (lib/agent)</text>
+  <text class="h" x="62" y="470">Rules parse dates, slots, pincodes, yes/no</text>
+  <text class="t" x="62" y="488">today+0..3 IST · no Sundays · slot-over guard</text>
+  <text class="t" x="62" y="506">address needs line1 + landmark + 6-digit pincode</text>
+  <text class="t" x="62" y="524">pincode serviceability checked before write</text>
+
+  <rect class="step-amber" x="44" y="556" width="360" height="104"/>
+  <text class="n" x="62" y="580">05 · LLM FALLBACK — ONLY IF AMBIGUOUS</text>
+  <text class="h" x="62" y="602">Masked text only · zod-validated JSON</text>
+  <text class="t" x="62" y="620">No names, phones, or address turns are sent.</text>
+  <text class="t" x="62" y="638">Low confidence, timeout, invalid → rules-only then handoff.</text>
+  <text class="t" x="62" y="652">Opt-out/abuse/promise never come from the model.</text>
+
+  <!-- right column: steps 6-10 -->
+  <rect class="step" x="468" y="108" width="360" height="98"/>
+  <text class="n" x="486" y="132">06 · SAVE INTENT — ONE TRANSACTION</text>
+  <text class="h" x="486" y="154">State + outbox row + timeline event</text>
+  <text class="t" x="486" y="172">Stable Idempotency-Key = sha256(tenant | ndr | action | payload)</text>
+  <text class="t" x="486" y="190">Unique (tenant, ndr, kind) blocks a second different outcome.</text>
+
+  <rect class="step" x="468" y="226" width="360" height="112"/>
+  <text class="n" x="486" y="250">07 · EXECUTE TMS WRITE</text>
+  <text class="h" x="486" y="272">Retry-safe call to TMS sandbox</text>
+  <text class="t" x="486" y="290">2xx done · 429 wait Retry-After · 5xx/network backoff 1-2-4-8s</text>
+  <text class="t" x="486" y="308">4xx terminal → record, hand over</text>
+  <text class="t" x="486" y="326">Timeout = unknown, never failed → retry with same key</text>
+
+  <rect class="step-green" x="468" y="358" width="360" height="86"/>
+  <text class="n" x="486" y="382">08 · RECORD RESULT + REPLY</text>
+  <text class="h" x="486" y="404">Success reply only after TMS confirms</text>
+  <text class="t" x="486" y="422">Timeline records action, key prefix, tries, TMS response.</text>
+
+  <rect class="step-red" x="468" y="464" width="360" height="104"/>
+  <text class="n" x="486" y="488">09 · UNCLEAR / FAILURE → SAFE HANDOFF</text>
+  <text class="h" x="486" y="510">Set needs_human + &quot;team will confirm&quot; template</text>
+  <text class="t" x="486" y="528">Twice not understood → handoff (when unsure, ask once more)</text>
+  <text class="t" x="486" y="546">Failed writes stay in outbox for tick retry with the same key</text>
+  <text class="t" x="486" y="560">No promise of refunds, discounts, free delivery or exact time.</text>
+
+  <rect class="step" x="468" y="588" width="360" height="88"/>
+  <text class="n" x="486" y="612">10 · RELEASE LOCK + RETURN</text>
+  <text class="h" x="486" y="634">Only this turn&apos;s replies are returned</text>
+  <text class="t" x="486" y="652">Tick drains retries, reminders, keepalive on a schedule.</text>
+  <text class="t" x="486" y="668">Messages/events let the desk see why (no hidden decisions).</text>
+
+  <!-- side outcomes panel -->
+  <rect x="876" y="108" width="280" height="568" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <text class="section" x="900" y="140" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="700" fill="#64748B" letter-spacing="1.2">STATE MACHINE</text>
+  <rect x="900" y="156" width="232" height="44" rx="10" fill="#F1F5F9" stroke="#CBD5E1"/>
+  <text x="916" y="183" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#334155">AWAIT_INTENT</text>
+  <path class="branch" d="M 1016 200 L 1016 218"/>
+  <rect x="900" y="222" width="232" height="44" rx="10" fill="#F1F5F9" stroke="#CBD5E1"/>
+  <text x="916" y="249" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#334155">AWAIT_DETAILS</text>
+  <path class="branch" d="M 1016 266 L 1016 284"/>
+  <rect x="900" y="288" width="232" height="44" rx="10" fill="#FFFBEB" stroke="#FDE68A"/>
+  <text x="916" y="315" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#92400E">AWAIT_CONFIRM</text>
+  <path class="branch" d="M 960 332 L 960 354 L 950 354"/>
+  <path class="branch" d="M 1072 332 L 1072 354 L 1082 354"/>
+  <rect x="900" y="358" width="112" height="44" rx="10" fill="#ECFDF5" stroke="#A7F3D0"/>
+  <text x="914" y="385" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#065F46">DONE</text>
+  <rect x="1020" y="358" width="112" height="44" rx="10" fill="#FEF2F2" stroke="#FECACA"/>
+  <text x="1034" y="385" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#991B1B">HANDOFF</text>
+  <text x="900" y="440" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12" fill="#475569">HANDOFF → desk queue, takeover + reply</text>
+  <text x="900" y="460" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12" fill="#475569">CLOSED → abuse-only, no write</text>
+  <text x="900" y="480" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12" fill="#475569">OPTED_OUT → never message again</text>
+
+  <rect x="900" y="512" width="232" height="140" rx="12" fill="#F0FDFA" stroke="#99F6E4"/>
+  <text x="916" y="538" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="700" fill="#0F766E">RESPONSE SHAPES</text>
+  <text x="916" y="560" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="11.5" fill="#475569">Eval start:</text>
+  <text x="916" y="578" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#0F766E">{ conversation_id, messages:[{text}] }</text>
+  <text x="916" y="600" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="11.5" fill="#475569">Eval message / chat turn:</text>
+  <text x="916" y="618" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#0F766E">{ messages:[{text}] }</text>
+  <text x="916" y="638" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="11" fill="#64748B">(chat also returns state for UI)</text>
+
+  <rect x="876" y="704" width="280" height="70" rx="12" fill="#FFFBEB" stroke="#FDE68A"/>
+  <text x="900" y="730" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600" fill="#92400E">Never promised</text>
+  <text x="900" y="750" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="11.5" fill="#78350F">refunds · discounts · free delivery · exact time</text>
+  <text x="900" y="765" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="11.5" fill="#78350F">Only templates speak to customers.</text>
+
+  <!-- arrows between left and right stages -->
+  <path class="line-teal" d="M 404 152 C 434 152, 438 140, 468 140"/>
+  <path class="line" d="M 404 250 C 434 250, 438 232, 468 232"/>
+  <path class="line" d="M 404 360 C 434 360, 438 400, 468 400"/>
+  <path class="line" d="M 404 472 C 434 472, 438 300, 468 300"/>
+  <path class="line" d="M 404 610 C 434 610, 438 470, 468 470"/>
+  <path class="line" d="M 224 194 L 224 214"/>
+  <path class="line" d="M 224 292 L 224 312"/>
+  <path class="line" d="M 224 404 L 224 424"/>
+  <path class="line" d="M 224 536 L 224 556"/>
+  <path class="line" d="M 648 206 L 648 226"/>
+  <path class="line" d="M 648 338 L 648 358"/>
+  <path class="line" d="M 648 444 L 648 464"/>
+  <path class="line" d="M 648 568 L 648 588"/>
+
+  <!-- footer -->
+  <text x="44" y="742" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12.5" fill="#64748B">Safety tests cover: masking fail-closed · prompt injection &quot;ignore rules&quot; · STOP variants · double send · lost response · pincode serviceability.</text>
+  <text x="44" y="764" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12.5" fill="#64748B">Every bug becomes a test; every layer has unit tests plus DB/runtime tests where relevant.</text>
+</svg>

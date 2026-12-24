@@ -27,6 +27,8 @@ import {
   agentActionToTmsIntent,
   buildOutboxIdempotencyKey,
   claimOutboxBatch,
+  claimOutboxRowById,
+  getOutboxRowById,
   insertOutboxIntent,
   markOutboxDone,
   markOutboxFailedTerminal,
@@ -602,19 +604,29 @@ export async function handleInboundMessage(input: HandleInboundInput): Promise<H
         const outboxRow = planned.outboxPlan.outbox;
         const alreadyTerminal = planned.outboxPlan.kind === "duplicate" && (outboxRow.status === "done" || outboxRow.status === "failed");
         if (!alreadyTerminal) {
-          const exec = input.tmsClient
-            ? await executeOutboxRow(input.tmsClient, outboxRow)
-            : ({ ok: false, disposition: "retryable_unknown", reason: "tms_client_unavailable" } as const);
-          if (exec.ok) {
-            await markOutboxDone(db, { id: outboxRow.id });
-            await appendEvent(db, { tenantId: leased.tenant_id, awb: leased.awb, conversationId: leased.id, type: "tms_write_ok", detail: { outbox_id: outboxRow.id, action: outboxRow.action } });
-          } else if (exec.disposition === "terminal_error") {
-            await markOutboxFailedTerminal(db, { id: outboxRow.id, error: exec.reason });
-            await appendEvent(db, { tenantId: leased.tenant_id, awb: leased.awb, conversationId: leased.id, type: "tms_write_terminal_error", detail: { outbox_id: outboxRow.id, reason: exec.reason } });
-          } else {
-            const nextRetryAt = nextOutboxRetryAt(Math.max(1, outboxRow.tries), input.now);
-            await markOutboxRetry(db, { id: outboxRow.id, error: exec.reason, nextRetryAt });
-            await appendEvent(db, { tenantId: leased.tenant_id, awb: leased.awb, conversationId: leased.id, type: "tms_write_pending", detail: { outbox_id: outboxRow.id, reason: exec.reason, disposition: exec.disposition } });
+          // Claim atomically so tick cannot execute the same opt-out row concurrently.
+          const claimed = await claimOutboxRowById(db, { id: outboxRow.id, now: input.now });
+          if (claimed) {
+            const exec = input.tmsClient
+              ? await executeOutboxRow(input.tmsClient, claimed)
+              : ({ ok: false, disposition: "retryable_unknown", reason: "tms_client_unavailable" } as const);
+            if (exec.ok) {
+              const won = await markOutboxDone(db, { id: claimed.id, claimToken: claimed.claim_token });
+              if (won) {
+                await appendEvent(db, { tenantId: leased.tenant_id, awb: leased.awb, conversationId: leased.id, type: "tms_write_ok", detail: { outbox_id: claimed.id, action: claimed.action } });
+              }
+            } else if (exec.disposition === "terminal_error") {
+              const won = await markOutboxFailedTerminal(db, { id: claimed.id, claimToken: claimed.claim_token, error: exec.reason });
+              if (won) {
+                await appendEvent(db, { tenantId: leased.tenant_id, awb: leased.awb, conversationId: leased.id, type: "tms_write_terminal_error", detail: { outbox_id: claimed.id, reason: exec.reason } });
+              }
+            } else {
+              const nextRetryAt = nextOutboxRetryAt(Math.max(1, claimed.tries), input.now);
+              const won = await markOutboxRetry(db, { id: claimed.id, claimToken: claimed.claim_token, error: exec.reason, nextRetryAt });
+              if (won) {
+                await appendEvent(db, { tenantId: leased.tenant_id, awb: leased.awb, conversationId: leased.id, type: "tms_write_pending", detail: { outbox_id: claimed.id, reason: exec.reason, disposition: exec.disposition } });
+              }
+            }
           }
         }
       } else {
@@ -644,6 +656,7 @@ export async function handleInboundMessage(input: HandleInboundInput): Promise<H
     }
 
     const outboxRow = planned.outboxPlan.outbox;
+    const language = engineOut.state.language;
     // If duplicate intent already completed, don't re-call TMS; return safe success.
     if (planned.outboxPlan.kind === "duplicate" && outboxRow.status === "done") {
       const replies = engineOut.replies.length > 0 ? engineOut.replies : [t(engineOut.state.language, "handoff")];
@@ -658,50 +671,126 @@ export async function handleInboundMessage(input: HandleInboundInput): Promise<H
       await insertOutboundMessages(db, { conversationId: leased.id, replies, meta: { kind: "tms_already_failed", outbox_id: outboxRow.id } });
       return { ok: true, conversationId: leased.id, state: "HANDOFF", replies, handoffReason: "tms_terminal_error" };
     }
+
+    // Claim the row atomically before calling TMS so tick cannot execute the same intent concurrently.
+    // All subsequent status writes are fenced by this claim token.
+    const claimed = await claimOutboxRowById(db, { id: outboxRow.id, now: input.now });
+    if (!claimed) {
+      return outboxOwnedElsewhereResult(db, {
+        conversationId: leased.id,
+        outboxId: outboxRow.id,
+        language,
+        preferredReplies: engineOut.replies,
+      });
+    }
+
     const exec = input.tmsClient
-      ? await executeOutboxRow(input.tmsClient, outboxRow)
+      ? await executeOutboxRow(input.tmsClient, claimed)
       : ({ ok: false, disposition: "retryable_unknown", reason: "tms_client_unavailable" } as const);
 
     if (exec.ok) {
-      const replies = engineOut.replies.length > 0 ? engineOut.replies : [t(engineOut.state.language, "handoff")];
-      const successState: ConversationStateName =
-        engineOut.state.state === "OPTED_OUT" ? "OPTED_OUT" : "DONE";
-      await withTx(db,async (tx) => {
-        await appendEvent(tx, { tenantId: leased.tenant_id, awb: leased.awb, conversationId: leased.id, type: "tms_write_ok", detail: { outbox_id: outboxRow.id, action: outboxRow.action } });
+      const replies = engineOut.replies.length > 0 ? engineOut.replies : [t(language, "handoff")];
+      const successState: ConversationStateName = engineOut.state.state === "OPTED_OUT" ? "OPTED_OUT" : "DONE";
+      const committed = await withTx(db, async (tx) => {
+        const won = await markOutboxDone(tx, { id: claimed.id, claimToken: claimed.claim_token });
+        if (!won) return false;
+        await appendEvent(tx, { tenantId: leased.tenant_id, awb: leased.awb, conversationId: leased.id, type: "tms_write_ok", detail: { outbox_id: claimed.id, action: claimed.action } });
         await updateConversationState(tx, { conversationId: leased.id, state: successState, mode: "bot", context: engineOut.state.context as unknown as Record<string, unknown>, attempts: engineOut.state.attempts, handoffReason: null, resolvedAt: input.now, lastInboundAt: input.now });
-        await insertOutboundMessages(tx, { conversationId: leased.id, replies, meta: { kind: "tms_success", outbox_id: outboxRow.id } });
+        await insertOutboundMessages(tx, { conversationId: leased.id, replies, meta: { kind: "tms_success", outbox_id: claimed.id } });
+        return true;
       });
-      await markOutboxDone(db, { id: outboxRow.id });
+      if (!committed) {
+        return outboxOwnedElsewhereResult(db, { conversationId: leased.id, outboxId: claimed.id, language, preferredReplies: engineOut.replies });
+      }
       return { ok: true, conversationId: leased.id, state: successState, replies };
     }
 
     // Failure handling.
     if (exec.disposition === "terminal_error") {
-      await markOutboxFailedTerminal(db, { id: outboxRow.id, error: exec.reason });
-      const replies = [safeTerminalErrorReply(engineOut.state.language)];
-      await withTx(db,async (tx) => {
-        await appendEvent(tx, { tenantId: leased.tenant_id, awb: leased.awb, conversationId: leased.id, type: "tms_write_terminal_error", detail: { outbox_id: outboxRow.id, reason: exec.reason } });
+      const replies = [safeTerminalErrorReply(language)];
+      const committed = await withTx(db, async (tx) => {
+        const won = await markOutboxFailedTerminal(tx, { id: claimed.id, claimToken: claimed.claim_token, error: exec.reason });
+        if (!won) return false;
+        await appendEvent(tx, { tenantId: leased.tenant_id, awb: leased.awb, conversationId: leased.id, type: "tms_write_terminal_error", detail: { outbox_id: claimed.id, reason: exec.reason } });
         await updateConversationState(tx, { conversationId: leased.id, state: "HANDOFF", mode: "bot", handoffReason: "tms_terminal_error", lastInboundAt: input.now });
-        await insertOutboundMessages(tx, { conversationId: leased.id, replies, meta: { kind: "tms_terminal_error", outbox_id: outboxRow.id } });
+        await insertOutboundMessages(tx, { conversationId: leased.id, replies, meta: { kind: "tms_terminal_error", outbox_id: claimed.id } });
+        return true;
       });
+      if (!committed) {
+        return outboxOwnedElsewhereResult(db, { conversationId: leased.id, outboxId: claimed.id, language, preferredReplies: engineOut.replies });
+      }
       return { ok: true, conversationId: leased.id, state: "HANDOFF", replies, handoffReason: "tms_terminal_error" };
     }
 
     // retryable_unknown / retryable_error: keep outbox pending for retry, but do NOT claim success.
-    const nextRetryAt = nextOutboxRetryAt(Math.max(1, outboxRow.tries), input.now);
-    await markOutboxRetry(db, { id: outboxRow.id, error: exec.reason, nextRetryAt });
-    const replies = [safeTeamConfirmReply(engineOut.state.language)];
-    await withTx(db,async (tx) => {
-      await appendEvent(tx, { tenantId: leased.tenant_id, awb: leased.awb, conversationId: leased.id, type: "tms_write_pending", detail: { outbox_id: outboxRow.id, reason: exec.reason, disposition: exec.disposition } });
+    const nextRetryAt = nextOutboxRetryAt(Math.max(1, claimed.tries), input.now);
+    const replies = [safeTeamConfirmReply(language)];
+    const committed = await withTx(db, async (tx) => {
+      const won = await markOutboxRetry(tx, { id: claimed.id, claimToken: claimed.claim_token, error: exec.reason, nextRetryAt });
+      if (!won) return false;
+      await appendEvent(tx, { tenantId: leased.tenant_id, awb: leased.awb, conversationId: leased.id, type: "tms_write_pending", detail: { outbox_id: claimed.id, reason: exec.reason, disposition: exec.disposition } });
       await updateConversationState(tx, { conversationId: leased.id, state: "HANDOFF", mode: "bot", handoffReason: "tms_pending", lastInboundAt: input.now });
-      await insertOutboundMessages(tx, { conversationId: leased.id, replies, meta: { kind: "tms_pending", outbox_id: outboxRow.id } });
+      await insertOutboundMessages(tx, { conversationId: leased.id, replies, meta: { kind: "tms_pending", outbox_id: claimed.id } });
+      return true;
     });
+    if (!committed) {
+      return outboxOwnedElsewhereResult(db, { conversationId: leased.id, outboxId: claimed.id, language, preferredReplies: engineOut.replies });
+    }
     return { ok: true, conversationId: leased.id, state: "HANDOFF", replies, handoffReason: "tms_pending" };
   } finally {
-    await releaseConversationLease(db, { conversationId: conv.id }).catch(() => {
+    await releaseConversationLease(db, { conversationId: conv.id, lockedUntil: leased.locked_until }).catch(() => {
       // lease will expire; do not throw masking original result
     });
   }
+}
+
+/**
+ * Response when an inline turn loses the outbox claim (another worker owns or finished it).
+ * Performs no writes; returns a safe non-empty reply based on the row's current status.
+ */
+async function outboxOwnedElsewhereResult(
+  db: Db,
+  input: {
+    conversationId: string;
+    outboxId: number;
+    language: Language;
+    preferredReplies?: string[];
+  },
+): Promise<HandleInboundResult> {
+  const current = await getOutboxRowById(db, input.outboxId);
+  if (current?.status === "done") {
+    const state: ConversationStateName = current.action === "opt_out" ? "OPTED_OUT" : "DONE";
+    const fallback = current.action === "opt_out" ? safeOptOutReply(input.language) : safeConfirmedReply(input.language);
+    return {
+      ok: true,
+      conversationId: input.conversationId,
+      state,
+      replies: input.preferredReplies && input.preferredReplies.length > 0 ? input.preferredReplies : [fallback],
+    };
+  }
+  if (current?.status === "failed") {
+    return {
+      ok: true,
+      conversationId: input.conversationId,
+      state: "HANDOFF",
+      handoffReason: "tms_terminal_error",
+      replies: [safeTerminalErrorReply(input.language)],
+    };
+  }
+  if (current?.action === "opt_out") {
+    return {
+      ok: true,
+      conversationId: input.conversationId,
+      state: "OPTED_OUT",
+      replies: input.preferredReplies && input.preferredReplies.length > 0 ? input.preferredReplies : [safeOptOutReply(input.language)],
+    };
+  }
+  return {
+    ok: true,
+    conversationId: input.conversationId,
+    state: "AWAIT_CONFIRM",
+    replies: [safeTeamConfirmReply(input.language)],
+  };
 }
 
 export type ProcessOutboxBatchResult = {
@@ -823,21 +912,22 @@ export async function processOutboxBatch(input: {
     if (!resolved.client) {
       if (resolved.lookupError) {
         const nextRetryAt = nextOutboxRetryAt(row.tries, input.now);
-        await markOutboxRetry(db, {
+        const won = await markOutboxRetry(db, {
           id: row.id,
           claimToken: row.claim_token,
           error: "tenant_key_lookup_error",
           nextRetryAt,
         });
-        retryScheduled += 1;
+        if (won) retryScheduled += 1;
         continue;
       }
       // Missing tenant credential is operator/config issue; don't spin forever.
-      await markOutboxFailedTerminal(db, {
+      const failedWon = await markOutboxFailedTerminal(db, {
         id: row.id,
         claimToken: row.claim_token,
         error: "missing_tenant_tms_client",
       });
+      if (!failedWon) continue;
       const lang = await loadConversationLang(db, row.conversation_id);
       await finalizeOutboxConversation(db, row, {
         state: "HANDOFF",
@@ -854,7 +944,8 @@ export async function processOutboxBatch(input: {
 
     const exec = await executeOutboxRow(tmsClient, row);
     if (exec.ok) {
-      await markOutboxDone(db, { id: row.id, claimToken: row.claim_token });
+      const won = await markOutboxDone(db, { id: row.id, claimToken: row.claim_token });
+      if (!won) continue; // claim was superseded; the new owner is responsible for finalization
       // Best-effort: reconcile conversation if inline path crashed after tx commit.
       const successState: ConversationStateName = row.action === "opt_out" ? "OPTED_OUT" : "DONE";
       const lang = await loadConversationLang(db, row.conversation_id);
@@ -873,7 +964,8 @@ export async function processOutboxBatch(input: {
       continue;
     }
     if (exec.disposition === "terminal_error") {
-      await markOutboxFailedTerminal(db, { id: row.id, claimToken: row.claim_token, error: exec.reason });
+      const won = await markOutboxFailedTerminal(db, { id: row.id, claimToken: row.claim_token, error: exec.reason });
+      if (!won) continue; // claim was superseded; do not finalize someone else's row
       const lang = await loadConversationLang(db, row.conversation_id);
       await finalizeOutboxConversation(db, row, {
         state: "HANDOFF",
@@ -888,8 +980,8 @@ export async function processOutboxBatch(input: {
     }
     // retryable_unknown or retryable_error
     const nextRetryAt = nextOutboxRetryAt(row.tries, input.now);
-    await markOutboxRetry(db, { id: row.id, claimToken: row.claim_token, error: exec.reason, nextRetryAt });
-    retryScheduled += 1;
+    const won = await markOutboxRetry(db, { id: row.id, claimToken: row.claim_token, error: exec.reason, nextRetryAt });
+    if (won) retryScheduled += 1;
   }
 
   return { claimed: claimed.length, done, retryScheduled, failed };

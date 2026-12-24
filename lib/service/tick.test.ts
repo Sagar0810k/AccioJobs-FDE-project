@@ -115,4 +115,27 @@ describe("runTick", () => {
     expect(processOutboxBatch).toHaveBeenCalledWith(expect.objectContaining({ tmsClient: injected, db }));
     expect(processReminders).toHaveBeenCalledWith(expect.objectContaining({ db, limit: 25 }));
   });
+
+  it("still drains outbox/reminders/keepalive when no env TMS_API_KEY exists", async () => {
+    getEnv.mockReturnValue({ DATABASE_URL: "postgres://example", TMS_BASE_URL: "https://tms.example" });
+    const db = { query: vi.fn() };
+    getPool.mockReturnValue(db);
+    processOutboxBatch.mockResolvedValue({ claimed: 1, done: 1, retryScheduled: 0, failed: 0 });
+    processReminders.mockResolvedValue({ claimed: 0, sent: 0, skipped: 0 });
+
+    const res = await runTick({ outboxLimit: 5, now: new Date("2026-12-24T10:00:00Z") });
+
+    expect(runSyncRuntime).not.toHaveBeenCalled();
+    expect(createTmsClient).not.toHaveBeenCalled();
+    expect(processOutboxBatch).toHaveBeenCalledWith({
+      limit: 5,
+      now: new Date("2026-12-24T10:00:00Z"),
+      db,
+      tmsClient: null,
+    });
+    expect(processReminders).toHaveBeenCalled();
+    expect(runKeepalivePing).toHaveBeenCalled();
+    expect(res.sync).toEqual({ pagesProcessed: 0, upserted: 0, nextPage: null });
+    expect(res.outbox.done).toBe(1);
+  });
 });

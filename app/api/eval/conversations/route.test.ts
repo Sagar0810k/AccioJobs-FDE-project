@@ -54,6 +54,7 @@ describe("POST /api/eval/conversations", () => {
     getEnv.mockReturnValue({ ENABLE_EVAL_HOOKS: "true" });
     startOrGetConversationForNdr.mockResolvedValue({
       conversationId: "conv-123",
+      chatUrl: "/c/tok-123",
       messages: [{ text: "Hi, please confirm delivery." }],
     });
 
@@ -69,6 +70,7 @@ describe("POST /api/eval/conversations", () => {
     expect(startOrGetConversationForNdr).toHaveBeenCalledWith({ awb: "AWB123", tmsApiKey: "secret-key" });
     expect(body).toEqual({
       conversation_id: "conv-123",
+      chat_url: "/c/tok-123",
       messages: [{ text: "Hi, please confirm delivery." }],
     });
     expect(JSON.stringify(body)).not.toContain("secret-key");

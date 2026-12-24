@@ -38,32 +38,34 @@ export type TickOptions = {
 export async function runTick(options?: TickOptions): Promise<TickResult> {
   const env = getEnv();
   const apiKey = options?.apiKey ?? env.TMS_API_KEY;
-  if (!apiKey && !options?.tmsClient) throw new Error("TMS_API_KEY is not configured");
   if (!env.DATABASE_URL) throw new Error("DATABASE_URL is not configured");
 
   const tenantId = options?.tenantId ?? (apiKey ? tenantIdFromApiKey(apiKey) : null);
-  if (!tenantId) throw new Error("tenantId is required");
-
-  const sync = await runSyncRuntime({
-    perPage: options?.perPage ?? 50,
-    maxPages: options?.maxPages ?? 2,
-    apiKey: apiKey ?? undefined,
-    tenantId,
-    tmsClient: options?.tmsClient,
-  });
-
-  const client =
-    options?.tmsClient ??
-    createTmsClient({
-      baseUrl: env.TMS_BASE_URL,
-      apiKey: apiKey!,
-      tenantId,
-      limiter: createDbRateLimiter(),
-    });
-
   const db = options?.db ?? getPool();
   const now = options?.now ?? new Date();
 
+  let sync: TickResult["sync"] = { pagesProcessed: 0, upserted: 0, nextPage: null };
+  let client: TmsClient | null = options?.tmsClient ?? null;
+
+  if (tenantId && (apiKey || client)) {
+    sync = await runSyncRuntime({
+      perPage: options?.perPage ?? 50,
+      maxPages: options?.maxPages ?? 2,
+      apiKey: apiKey ?? undefined,
+      tenantId,
+      tmsClient: client ?? undefined,
+    });
+    if (!client) {
+      client = createTmsClient({
+        baseUrl: env.TMS_BASE_URL,
+        apiKey: apiKey!,
+        tenantId,
+        limiter: createDbRateLimiter(),
+      });
+    }
+  }
+
+  // Outbox drain works from stored tenant keys even when no env TMS_API_KEY exists.
   const outbox = await processOutboxBatch({
     limit: options?.outboxLimit ?? 25,
     now,

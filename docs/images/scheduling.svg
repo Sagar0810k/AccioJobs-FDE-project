@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 640" width="1200" height="640" role="img" aria-labelledby="title desc">
+  <title id="title">Tick scheduling and secrets</title>
+  <desc id="desc">Supabase pg_cron runs every minute, reads the CRON_SECRET from Vault, and calls POST /api/tick with pg_net. A daily Vercel cron is a fallback. The tick route syncs NDRs, drains outbox retries, sends reminders, and runs the keepalive ping.</desc>
+  <defs>
+    <style>
+      .title { font: 700 28px Inter, ui-sans-serif, system-ui, sans-serif; fill: #0F172A; }
+      .subtitle { font: 400 14px Inter, ui-sans-serif, system-ui, sans-serif; fill: #475569; }
+      .card { fill: #FFFFFF; stroke: #E2E8F0; stroke-width: 1.5; rx: 14; filter: url(#shadow); }
+      .teal { fill: #F0FDFA; stroke: #99F6E4; stroke-width: 1.5; rx: 14; filter: url(#shadow); }
+      .amber { fill: #FFFBEB; stroke: #FDE68A; stroke-width: 1.5; rx: 14; filter: url(#shadow); }
+      .slate { fill: #F1F5F9; stroke: #CBD5E1; stroke-width: 1.5; rx: 14; }
+      .h { font: 600 15px Inter, ui-sans-serif, system-ui, sans-serif; fill: #0F172A; }
+      .t { font: 400 12.5px Inter, ui-sans-serif, system-ui, sans-serif; fill: #475569; }
+      .mono { font: 500 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #0F766E; }
+      .section { font: 700 12px Inter, ui-sans-serif, system-ui, sans-serif; fill: #64748B; letter-spacing: 1.2px; }
+      .line { stroke: #0F766E; stroke-width: 2; fill: none; marker-end: url(#arrowTeal); }
+      .line-gray { stroke: #94A3B8; stroke-width: 1.7; fill: none; marker-end: url(#arrow); }
+      .line-dash { stroke: #94A3B8; stroke-width: 1.7; stroke-dasharray: 5 5; fill: none; marker-end: url(#arrow); }
+      .label { font: 500 11.5px Inter, ui-sans-serif, system-ui, sans-serif; fill: #475569; }
+    </style>
+    <marker id="arrowTeal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#0F766E"/>
+    </marker>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#94A3B8"/>
+    </marker>
+    <filter id="shadow" x="-8%" y="-8%" width="116%" height="120%">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="1.8" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+  </defs>
+
+  <rect width="1200" height="640" fill="#F8FAFC"/>
+  <text class="title" x="44" y="54">Tick Scheduling, Secrets &amp; Gates</text>
+  <text class="subtitle" x="44" y="78">Vercel Hobby cron only runs daily. For the planned 1-minute cadence, Supabase pg_cron calls the deployed /api/tick every minute.</text>
+
+  <!-- Row 1: schedulers -->
+  <text class="section" x="44" y="120">SCHEDULERS</text>
+  <rect class="amber" x="44" y="136" width="318" height="150"/>
+  <text class="h" x="64" y="166">Supabase pg_cron + pg_net</text>
+  <text class="mono" x="64" y="188">job: dellivery-tick · * * * * *</text>
+  <text class="t" x="64" y="210">1. runs private.run_tick()</text>
+  <text class="t" x="64" y="228">2. reads CRON_SECRET from Vault at call time</text>
+  <text class="t" x="64" y="246">3. net.http_post → /api/tick with</text>
+  <text class="mono" x="64" y="264">Authorization: Bearer &lt;secret&gt;</text>
+  <text class="t" x="64" y="280">Secret is never stored in cron.job.</text>
+
+  <rect class="slate" x="392" y="136" width="300" height="150"/>
+  <text class="h" x="412" y="166">Vercel cron (fallback)</text>
+  <text class="mono" x="412" y="188">vercel.json: 0 6 * * * (daily)</text>
+  <text class="t" x="412" y="210">Hobby plan allows once per day only.</text>
+  <text class="t" x="412" y="228">Sends Authorization: Bearer CRON_SECRET</text>
+  <text class="t" x="412" y="246">when CRON_SECRET is set in project env.</text>
+  <text class="t" x="412" y="268">For 5-minute cadence without pg_cron, use</text>
+  <text class="t" x="412" y="284">an external scheduler (e.g. cron-job.org).</text>
+
+  <!-- Row 1 right: /api/tick -->
+  <rect class="teal" x="768" y="136" width="388" height="150"/>
+  <text class="h" x="788" y="166">POST/GET /api/tick</text>
+  <text class="t" x="788" y="188">Fails closed: 401 if CRON_SECRET is unset or wrong.</text>
+  <text class="t" x="788" y="208">Bounded work per call — safe to repeat:</text>
+  <text class="t" x="788" y="228">• sync up to 2 pages (50/page) into shipments</text>
+  <text class="t" x="788" y="246">• claim/drain up to 25 outbox rows (same idempotency key)</text>
+  <text class="t" x="788" y="264">• send due reminders (one per conversation, opt-out guarded)</text>
+  <text class="t" x="788" y="282">• insert + delete one keepalive_pings row</text>
+
+  <path class="line" d="M 362 210 C 560 210, 620 200, 768 200"/>
+  <text class="label" x="520" y="196">POST /api/tick</text>
+
+  <!-- Row 2: subsystem outputs -->
+  <text class="section" x="44" y="338">WHAT ONE TICK DOES</text>
+  <rect class="card" x="44" y="354" width="242" height="132"/>
+  <text class="h" x="62" y="382">1 · Bounded sync</text>
+  <text class="t" x="62" y="404">Runs sync runtime up to 2 pages.</text>
+  <text class="t" x="62" y="422">Upserts shipments by (tenant, awb),</text>
+  <text class="t" x="62" y="440">advances cursor; never auto-messages</text>
+  <text class="t" x="62" y="458">all 2,000 seeded NDRs.</text>
+  <text class="mono" x="62" y="476">TMS budget ≤ half quota</text>
+
+  <rect class="card" x="306" y="354" width="242" height="132"/>
+  <text class="h" x="324" y="382">2 · Outbox drain</text>
+  <text class="t" x="324" y="404">Claims pending/retryable writes,</text>
+  <text class="t" x="324" y="422">resolves each row&apos;s tenant client,</text>
+  <text class="t" x="324" y="440">retries with the same key.</text>
+  <text class="t" x="324" y="458">Missing tenant credential → terminal,</text>
+  <text class="t" x="324" y="476">never borrows another tenant&apos;s key.</text>
+
+  <rect class="card" x="568" y="354" width="242" height="132"/>
+  <text class="h" x="586" y="382">3 · Reminders</text>
+  <text class="t" x="586" y="404">One reminder max per conversation.</text>
+  <text class="t" x="586" y="422">Atomic claim update … returning;</text>
+  <text class="t" x="586" y="440">skips opted-out, human-mode, done,</text>
+  <text class="t" x="586" y="458">locked or recently inbound chats.</text>
+  <text class="t" x="586" y="476">Telegram/WhatsApp delivery is future.</text>
+
+  <rect class="card" x="830" y="354" width="326" height="132"/>
+  <text class="h" x="848" y="382">4 · Keepalive + health</text>
+  <text class="t" x="848" y="404">Inserts and immediately deletes a row in</text>
+  <text class="mono" x="848" y="422">keepalive_pings</text>
+  <text class="t" x="848" y="442">Keeps the free Supabase project active while</text>
+  <text class="t" x="848" y="458">the table stays empty (bounded ~1 row).</text>
+  <text class="t" x="848" y="476">/api/health reports DB, env flags, counts.</text>
+
+  <path class="line-gray" d="M 960 286 L 960 318 L 165 354"/>
+  <path class="line-gray" d="M 960 286 L 960 318 L 427 354"/>
+  <path class="line-gray" d="M 960 286 L 960 318 L 689 354"/>
+  <path class="line-gray" d="M 960 286 L 960 354"/>
+
+  <!-- Row 3: gates and env -->
+  <rect class="card" x="44" y="516" width="1112" height="92"/>
+  <text class="h" x="64" y="544">Environment gates</text>
+  <rect x="64" y="558" width="330" height="32" rx="8" fill="#F0FDFA" stroke="#99F6E4"/>
+  <text class="mono" x="78" y="579">ENABLE_EVAL_HOOKS=true</text>
+  <text class="t" x="406" y="579">exposes /api/eval/* (404 when off; rate-limited; never echoes tms_api_key). Set on the live deployment for judges.</text>
+  <text class="t" x="64" y="598">CRON_SECRET: 32+ random bytes in Vercel env + Supabase Vault; generate once and keep out of git.</text>
+  <text class="t" x="760" y="598">LLM_* optional; ENCRYPTION_KEY required for tenant keys + outbox encryption.</text>
+</svg>

@@ -1,0 +1,186 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1260 780" width="1260" height="780" role="img" aria-labelledby="title desc">
+  <title id="title">Dellivery NDR Rescue system architecture</title>
+  <desc id="desc">Customers and the ops desk talk to a Next.js app on Vercel. The app runs a rules-first pure agent core, an orchestrator with a durable outbox, a TMS client, a masked LLM fallback, and Postgres data access. It talks to the TMS sandbox and Supabase Postgres.</desc>
+  <defs>
+    <style>
+      .bg { fill: #F8FAFC; }
+      .title { font: 700 28px Inter, ui-sans-serif, system-ui, sans-serif; fill: #0F172A; }
+      .subtitle { font: 400 14px Inter, ui-sans-serif, system-ui, sans-serif; fill: #475569; }
+      .section { font: 700 12px Inter, ui-sans-serif, system-ui, sans-serif; fill: #64748B; letter-spacing: 1.2px; }
+      .card { fill: #FFFFFF; stroke: #E2E8F0; stroke-width: 1.5; rx: 14; filter: url(#shadow); }
+      .card-teal { fill: #F0FDFA; stroke: #99F6E4; stroke-width: 1.5; rx: 14; filter: url(#shadow); }
+      .card-dark { fill: #0F766E; stroke: #0F766E; rx: 14; filter: url(#shadow); }
+      .card-amber { fill: #FFFBEB; stroke: #FDE68A; stroke-width: 1.5; rx: 14; filter: url(#shadow); }
+      .card-slate { fill: #F1F5F9; stroke: #CBD5E1; stroke-width: 1.5; rx: 14; }
+      .h { font: 600 15px Inter, ui-sans-serif, system-ui, sans-serif; fill: #0F172A; }
+      .h-white { font: 600 15px Inter, ui-sans-serif, system-ui, sans-serif; fill: #FFFFFF; }
+      .t { font: 400 12.5px Inter, ui-sans-serif, system-ui, sans-serif; fill: #475569; }
+      .t-white { font: 400 12.5px Inter, ui-sans-serif, system-ui, sans-serif; fill: #CCFBF1; }
+      .mono { font: 500 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #0F766E; }
+      .chip { fill: #FFFFFF; stroke: #CBD5E1; rx: 7; }
+      .chip-t { font: 500 11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #334155; }
+      .label { font: 500 11.5px Inter, ui-sans-serif, system-ui, sans-serif; fill: #475569; }
+      .line { stroke: #94A3B8; stroke-width: 1.8; fill: none; marker-end: url(#arrow); }
+      .line-teal { stroke: #0F766E; stroke-width: 1.8; fill: none; marker-end: url(#arrowTeal); }
+      .line-dash { stroke: #94A3B8; stroke-width: 1.6; stroke-dasharray: 5 5; fill: none; marker-end: url(#arrow); }
+      .note { font: 500 12px Inter, ui-sans-serif, system-ui, sans-serif; fill: #0F766E; }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#94A3B8"/>
+    </marker>
+    <marker id="arrowTeal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#0F766E"/>
+    </marker>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="2" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+  </defs>
+
+  <rect class="bg" width="1260" height="780"/>
+  <text class="title" x="44" y="54">Dellivery NDR Rescue — System Architecture</text>
+  <text class="subtitle" x="44" y="78">Rules-first rescue chat with confirmation gates, idempotent TMS write-back, and a human handoff desk.</text>
+
+  <!-- Surfaces -->
+  <text class="section" x="44" y="118">SURFACES</text>
+  <rect class="card" x="44" y="132" width="228" height="76"/>
+  <text class="h" x="60" y="160">Customer chat</text>
+  <text class="mono" x="60" y="180">/c/[token] → /api/chat/[token]</text>
+  <text class="t" x="60" y="196">Multilingual replies, retry, opt-out</text>
+
+  <rect class="card" x="44" y="222" width="228" height="76"/>
+  <text class="h" x="60" y="250">Ops console</text>
+  <text class="mono" x="60" y="270">/ops → /api/ops/*</text>
+  <text class="t" x="60" y="286">Queue, timeline, metrics, takeover</text>
+
+  <rect class="card" x="44" y="312" width="228" height="76"/>
+  <text class="h" x="60" y="340">Eval hooks</text>
+  <text class="mono" x="60" y="360">/api/eval/conversations</text>
+  <text class="t" x="60" y="376">Flag-gated by ENABLE_EVAL_HOOKS</text>
+
+  <rect class="card" x="44" y="402" width="228" height="76"/>
+  <text class="h" x="60" y="430">Demo launcher</text>
+  <text class="mono" x="60" y="450">/demo</text>
+  <text class="t" x="60" y="466">Real sandbox flow, no fake data</text>
+
+  <!-- Scheduler / trigger -->
+  <rect class="card-amber" x="44" y="516" width="228" height="124"/>
+  <text class="h" x="60" y="544">Scheduled trigger</text>
+  <text class="t" x="60" y="564">Supabase pg_cron every minute</text>
+  <text class="t" x="60" y="582">or Vercel cron (daily on Hobby)</text>
+  <text class="mono" x="60" y="602">POST /api/tick</text>
+  <text class="t" x="60" y="620">Auth: CRON_SECRET (401 otherwise)</text>
+
+  <!-- App container -->
+  <rect x="330" y="118" width="500" height="586" rx="18" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="330" y="118" width="500" height="48" rx="18" fill="#0F766E"/>
+  <rect x="330" y="146" width="500" height="20" fill="#0F766E"/>
+  <text x="356" y="148" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="16" font-weight="600" fill="#FFFFFF">Next.js app · Vercel</text>
+  <text x="800" y="148" text-anchor="end" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12" fill="#CCFBF1">thin routes → services</text>
+
+  <!-- API routes -->
+  <text class="section" x="356" y="198">API ROUTES (VALIDATE → SERVICE → RESPOND)</text>
+  <rect class="card-slate" x="356" y="210" width="448" height="74"/>
+  <text class="mono" x="372" y="234">/api/chat/[token] · /api/eval/* · /api/webhooks/tms</text>
+  <text class="mono" x="372" y="254">/api/ops/* (password) · /api/tick (secret) · /api/health</text>
+  <text class="t" x="372" y="272">zod validation · rate limits · no secrets in responses</text>
+
+  <!-- Orchestrator -->
+  <rect class="card-teal" x="356" y="304" width="448" height="106"/>
+  <text class="h" x="372" y="330">Orchestrator · lib/service</text>
+  <text class="t" x="372" y="350">conversation lock · inbound dedupe (client_id)</text>
+  <text class="t" x="372" y="368">save intent → execute → record result · outbox retry</text>
+  <text class="t" x="372" y="386">reminders · opt-out guards · tenant TMS client resolution</text>
+  <text class="note" x="372" y="402">No state in server memory — any instance can serve any request</text>
+
+  <!-- Core + LLM -->
+  <rect class="card-dark" x="356" y="430" width="224" height="112"/>
+  <text class="h-white" x="372" y="456">Pure agent core · lib/agent</text>
+  <text class="t-white" x="372" y="476">(state, message, now) →</text>
+  <text class="t-white" x="372" y="494">{state, replies, actions}</text>
+  <text class="t-white" x="372" y="514">4 languages · dates/pincode/STOP/a11y</text>
+  <text class="t-white" x="372" y="530">deterministic &amp; unit-tested</text>
+
+  <rect class="card-amber" x="592" y="430" width="212" height="112"/>
+  <text class="h" x="608" y="456">LLM fallback · lib/llm</text>
+  <text class="t" x="608" y="476">masked text only · no names,</text>
+  <text class="t" x="608" y="494">phones or addresses sent</text>
+  <text class="t" x="608" y="514">zod JSON schema · fail closed</text>
+  <text class="t" x="608" y="530">invalid → not understood</text>
+
+  <!-- TMS + DB -->
+  <rect class="card" x="356" y="562" width="224" height="112"/>
+  <text class="h" x="372" y="588">TMS client · lib/tms</text>
+  <text class="t" x="372" y="608">retry/backoff · 429 Retry-After</text>
+  <text class="t" x="372" y="626">timeout = unknown → retry same key</text>
+  <text class="mono" x="372" y="646">Idempotency-Key: sha256(...)</text>
+  <text class="t" x="372" y="663">tenant-scoped limiter (28/min)</text>
+
+  <rect class="card" x="592" y="562" width="212" height="112"/>
+  <text class="h" x="608" y="588">Data access · lib/db</text>
+  <text class="t" x="608" y="608">only layer that talks to Postgres</text>
+  <text class="t" x="608" y="626">migrations + ledger + lock</text>
+  <text class="t" x="608" y="646">encrypted PII / outbox payloads</text>
+  <text class="t" x="608" y="663">transactional state + outbox</text>
+
+  <!-- External: TMS -->
+  <text class="section" x="884" y="118">EXTERNAL SERVICES</text>
+  <rect class="card" x="884" y="132" width="332" height="132"/>
+  <text class="h" x="900" y="160">TMS Sandbox API</text>
+  <text class="t" x="900" y="180">NDR events, shipments, pincode check</text>
+  <text class="mono" x="900" y="200">POST /v1/shipments/{awb}/reattempt</text>
+  <text class="mono" x="900" y="218">.../address · .../payment-mode · .../rto</text>
+  <text class="mono" x="900" y="236">.../opt-out · GET /v1/pincodes/{pin}</text>
+  <text class="t" x="900" y="254">30 req/min/key ceiling</text>
+
+  <!-- External: Supabase -->
+  <rect class="card" x="884" y="282" width="332" height="274"/>
+  <text class="h" x="900" y="310">Supabase Postgres</text>
+  <g>
+    <rect class="chip" x="900" y="324" width="136" height="30"/><text class="chip-t" x="912" y="344">tenants</text>
+    <rect class="chip" x="1048" y="324" width="152" height="30"/><text class="chip-t" x="1060" y="344">shipments</text>
+    <rect class="chip" x="900" y="362" width="136" height="30"/><text class="chip-t" x="912" y="382">conversations</text>
+    <rect class="chip" x="1048" y="362" width="152" height="30"/><text class="chip-t" x="1060" y="382">messages</text>
+    <rect class="chip" x="900" y="400" width="136" height="30"/><text class="chip-t" x="912" y="420">outbox</text>
+    <rect class="chip" x="1048" y="400" width="152" height="30"/><text class="chip-t" x="1060" y="420">events</text>
+    <rect class="chip" x="900" y="438" width="136" height="30"/><text class="chip-t" x="912" y="458">opt_outs</text>
+    <rect class="chip" x="1048" y="438" width="152" height="30"/><text class="chip-t" x="1060" y="458">llm_usage</text>
+    <rect class="chip" x="900" y="476" width="136" height="30"/><text class="chip-t" x="912" y="496">tms_calls</text>
+    <rect class="chip" x="1048" y="476" width="152" height="30"/><text class="chip-t" x="1060" y="496">schema_migrations</text>
+    <rect class="chip" x="900" y="514" width="136" height="30"/><text class="chip-t" x="912" y="534">keepalive_pings</text>
+    <rect class="chip" x="1048" y="514" width="152" height="30"/><text class="chip-t" x="1060" y="534">vault secrets</text>
+  </g>
+
+  <!-- External: LLM -->
+  <rect class="card" x="884" y="572" width="332" height="102"/>
+  <text class="h" x="900" y="600">LLM provider (optional)</text>
+  <text class="t" x="900" y="620">Only when rules cannot decide.</text>
+  <text class="t" x="900" y="638">Structured JSON only; never writes replies.</text>
+  <text class="t" x="900" y="656">Can be switched off without breaking flows.</text>
+
+  <!-- Arrows surfaces to app -->
+  <path class="line" d="M 272 170 C 300 170, 300 190, 356 210"/>
+  <path class="line" d="M 272 260 C 300 260, 300 250, 356 250"/>
+  <path class="line" d="M 272 350 C 300 350, 300 312, 356 312"/>
+  <path class="line" d="M 272 440 C 300 440, 300 400, 356 370"/>
+  <path class="line-teal" d="M 272 578 C 304 578, 304 380, 356 356"/>
+  <text class="label" x="276" y="600">bearer secret</text>
+
+  <!-- Internal arrows -->
+  <path class="line" d="M 580 284 L 580 302"/>
+  <path class="line" d="M 480 410 L 460 428"/>
+  <path class="line" d="M 690 410 L 690 428"/>
+  <path class="line-dash" d="M 580 542 L 580 560"/>
+  <path class="line" d="M 592 486 C 600 470, 620 470, 700 542" opacity="0"/>
+  <path class="line-dash" d="M 690 552 C 700 530, 710 520, 720 300" opacity="0"/>
+
+  <!-- App to external -->
+  <path class="line-teal" d="M 580 674 L 580 698 L 884 698 L 884 214"/>
+  <text class="label" x="640" y="714">write-back with idempotency key · sync reads bounded</text>
+  <path class="line" d="M 804 618 L 884 480"/>
+  <path class="line-dash" d="M 804 486 L 884 624"/>
+  <text class="label" x="812" y="538">masked</text>
+
+  <!-- Footer note -->
+  <rect x="44" y="724" width="228" height="34" rx="9" fill="#ECFDF5" stroke="#A7F3D0"/>
+  <text x="60" y="746" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="500" fill="#0F766E">Secrets stay server-side · logs contain ids only</text>
+</svg>

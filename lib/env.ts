@@ -1,5 +1,20 @@
 ﻿import { z } from "zod";
 
+function isValidEncryptionKey(raw: string): boolean {
+  if (!raw) return false;
+  try {
+    if (Buffer.from(raw, "base64").length === 32) return true;
+  } catch {
+    // ignore invalid base64
+  }
+  try {
+    if (Buffer.from(raw, "hex").length === 32) return true;
+  } catch {
+    // ignore invalid hex
+  }
+  return Buffer.from(raw, "utf8").length === 32;
+}
+
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1).optional(),
   TMS_BASE_URL: z.string().url().default("https://d2fx6o52qv8n2b.cloudfront.net"),
@@ -7,7 +22,12 @@ const envSchema = z.object({
   LLM_BASE_URL: z.string().url().optional(),
   LLM_API_KEY: z.string().min(1).optional(),
   LLM_MODEL: z.string().min(1).optional(),
-  ENCRYPTION_KEY: z.string().min(1),
+  ENCRYPTION_KEY: z
+    .string()
+    .min(1)
+    .refine(isValidEncryptionKey, {
+      message: "must be a 32-byte key (base64, hex, or raw utf8)",
+    }),
   ENABLE_EVAL_HOOKS: z.enum(["true", "false"]).default("false"),
   CRON_SECRET: z.string().min(1).optional(),
   OPS_PASSWORD: z.string().min(1).optional(),

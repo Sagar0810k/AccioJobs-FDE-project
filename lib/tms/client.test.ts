@@ -351,6 +351,38 @@ describe("createTmsClient", () => {
       await fake.close();
     }
   });
+
+  it("re-acquires a rate-limit token after waiting instead of sending unrecorded", async () => {
+    const fake = await startFakeTms((req, res) => {
+      if (req.url === "/v1/pincodes/560003") {
+        res.statusCode = 200;
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify({ serviceable: true }));
+        return;
+      }
+      res.statusCode = 404;
+      res.end();
+    });
+    const take = vi
+      .fn()
+      .mockResolvedValueOnce(5000)
+      .mockResolvedValueOnce(0);
+    const sleep = vi.fn(async () => {});
+    const client = createTmsClient({
+      baseUrl: fake.url,
+      apiKey: "secret",
+      limiter: { take },
+      sleep,
+    });
+    try {
+      await client.checkPincode("560003");
+      expect(take).toHaveBeenCalledTimes(2);
+      expect(sleep).toHaveBeenCalledWith(5000);
+      expect(fake.requests).toHaveLength(1);
+    } finally {
+      await fake.close();
+    }
+  });
 });
 
 

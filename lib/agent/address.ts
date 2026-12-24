@@ -14,7 +14,7 @@ export function extractPincode(text: string): string | null {
 }
 
 function clean(s: string): string {
-  return s.replace(/\s+/g, " ").replace(/[,\-]+$/g, "").trim();
+  return s.replace(/\s+/g, " ").trim().replace(/[,\-]+$/g, "").trim();
 }
 
 export function parseAddressParts(text: string): AddressParts {

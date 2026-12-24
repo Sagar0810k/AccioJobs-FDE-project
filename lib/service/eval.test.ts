@@ -50,7 +50,7 @@ describe("eval service", () => {
         items: [{ awb: "AWB1", ndr_id: "ndr-1", reason_code: "CUSTOMER_UNREACHABLE", customer: { preferred_language: "en" } }],
       }),
     };
-    (getConversationByTenantNdr as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ id: "conv-existing" });
+    (getConversationByTenantNdr as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ id: "conv-existing", public_token: "tok-existing" });
     (listMessages as unknown as ReturnType<typeof vi.fn>).mockResolvedValue([
       { sender: "bot", body: "Opening message" },
     ]);
@@ -58,7 +58,11 @@ describe("eval service", () => {
     const db = { connect: vi.fn() } as unknown as import("pg").Pool;
     const result = await startOrGetConversationForNdr({ awb: "AWB1", tmsApiKey: "k", tmsClient, db });
 
-    expect(result).toEqual({ conversationId: "conv-existing", messages: [{ text: "Opening message" }] });
+    expect(result).toEqual({
+      conversationId: "conv-existing",
+      chatUrl: "/c/tok-existing",
+      messages: [{ text: "Opening message" }],
+    });
     expect(upsertTenantApiKey).toHaveBeenCalled();
     expect(upsertShipment).toHaveBeenCalled();
     expect(createConversation).not.toHaveBeenCalled();
@@ -77,12 +81,13 @@ describe("eval service", () => {
       release: vi.fn(),
     };
     const db = { connect: vi.fn().mockResolvedValue(tx) } as unknown as import("pg").Pool;
-    (createConversation as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ id: "conv-new" });
+    (createConversation as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ id: "conv-new", public_token: "tok-new" });
     (insertMessage as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ inserted: true });
 
     const result = await startOrGetConversationForNdr({ awb: "AWB2", tmsApiKey: "k", tmsClient, db });
 
     expect(result.conversationId).toBe("conv-new");
+    expect(result.chatUrl).toBe("/c/tok-new");
     expect(result.messages).toHaveLength(1);
     expect(result.messages[0]?.text.length ?? 0).toBeGreaterThan(0);
     expect(createConversation).toHaveBeenCalled();
@@ -92,6 +97,29 @@ describe("eval service", () => {
     }));
     expect(tx.query).toHaveBeenCalledWith("begin");
     expect(tx.query).toHaveBeenCalledWith("commit");
+  });
+
+  it("startOrGetConversationForNdr uses current TMS NDR, not a stale AWB conversation", async () => {
+    const tmsClient = {
+      listNdrs: vi.fn().mockResolvedValue({
+        items: [{ awb: "AWB-REPEAT", ndr_id: "ndr-new", reason_code: "CUSTOMER_UNREACHABLE", customer: { preferred_language: "en" } }],
+      }),
+    };
+    (getConversationByTenantNdr as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(null);
+    (createConversation as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ id: "conv-for-new-ndr", public_token: "tok-new-ndr" });
+    (insertMessage as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ inserted: true });
+    const tx = { query: vi.fn().mockResolvedValue({ rows: [] }), release: vi.fn() };
+    const db = {
+      // Simulates the old AWB-level fast path result that must NOT win over the current NDR.
+      query: vi.fn().mockResolvedValue({ rows: [{ id: "conv-stale-old-ndr" }] }),
+      connect: vi.fn().mockResolvedValue(tx),
+    } as unknown as import("pg").Pool;
+
+    const result = await startOrGetConversationForNdr({ awb: "AWB-REPEAT", tmsApiKey: "k", tmsClient, db });
+
+    expect(tmsClient.listNdrs).toHaveBeenCalled();
+    expect(result.conversationId).toBe("conv-for-new-ndr");
+    expect(createConversation).toHaveBeenCalledWith(tx, expect.objectContaining({ awb: "AWB-REPEAT", ndrId: "ndr-new" }));
   });
 
   it("handleEvalConversationMessage returns this turn replies", async () => {

@@ -10,7 +10,7 @@ describe("ops auth", () => {
   beforeEach(() => {
     resetEnvCacheForTests();
     process.env.OPS_PASSWORD = "secret-pass";
-    process.env.ENCRYPTION_KEY = process.env.ENCRYPTION_KEY || "test-encryption-key";
+    process.env.ENCRYPTION_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
   });
 
   it("rejects when password missing", () => {
