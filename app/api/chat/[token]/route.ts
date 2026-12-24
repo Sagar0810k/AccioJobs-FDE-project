@@ -1,0 +1,100 @@
+import { NextResponse } from "next/server";
+import { getPool } from "@/lib/db";
+import { getConversationByPublicToken, listMessages } from "@/lib/service/conversation-repo";
+import { handleInboundMessage } from "@/lib/service/orchestrator";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(
+  _request: Request,
+  context: { params: { token: string } },
+) {
+  const token = context.params?.token?.trim();
+  if (!token) {
+    return NextResponse.json({ ok: false, error: "not_found" }, { status: 404 });
+  }
+
+  try {
+    const db = getPool();
+    const conv = await getConversationByPublicToken(db, token);
+    if (!conv) {
+      return NextResponse.json({ ok: false, error: "not_found" }, { status: 404 });
+    }
+
+    const messages = await listMessages(db, { conversationId: conv.id, limit: 500 });
+    return NextResponse.json({
+      conversation_id: conv.id,
+      state: conv.state,
+      language: conv.language ?? "en",
+      messages: messages.map((m) => ({
+        id: m.id,
+        sender: m.sender,
+        body: m.body,
+        created_at: m.created_at,
+      })),
+    });
+  } catch {
+    return NextResponse.json({ ok: false, error: "internal_error" }, { status: 500 });
+  }
+}
+
+export async function POST(
+  request: Request,
+  context: { params: { token: string } },
+) {
+  const token = context.params?.token?.trim();
+  if (!token) {
+    return NextResponse.json({ ok: false, error: "not_found" }, { status: 404 });
+  }
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ ok: false, error: "invalid_json" }, { status: 400 });
+  }
+
+  const rec = body && typeof body === "object" ? (body as Record<string, unknown>) : null;
+  const text = typeof rec?.text === "string" ? rec.text : "";
+  const clientId = typeof rec?.client_id === "string" && rec.client_id.trim() ? rec.client_id.trim() : null;
+
+  if (!text.trim()) {
+    return NextResponse.json({ ok: false, error: "invalid_request" }, { status: 400 });
+  }
+  if (text.length > 2000) {
+    return NextResponse.json({ ok: false, error: "invalid_request" }, { status: 400 });
+  }
+  if (clientId && clientId.length > 128) {
+    return NextResponse.json({ ok: false, error: "invalid_request" }, { status: 400 });
+  }
+
+  try {
+    const result = await handleInboundMessage({
+      publicToken: token,
+      message: text,
+      clientId,
+      now: new Date(),
+    });
+
+    if (!result.ok && result.error === "conversation_not_found") {
+      return NextResponse.json({ ok: false, error: "not_found" }, { status: 404 });
+    }
+    if (!result.ok && result.busy) {
+      return NextResponse.json(
+        { ok: false, error: "busy", conversation_id: result.conversationId, state: result.state, replies: [] },
+        { status: 409 },
+      );
+    }
+    if (!result.ok) {
+      return NextResponse.json({ ok: false, error: "internal_error" }, { status: 500 });
+    }
+
+    return NextResponse.json({
+      conversation_id: result.conversationId,
+      state: result.state,
+      replies: result.replies.map((t) => ({ text: t })),
+    });
+  } catch {
+    return NextResponse.json({ ok: false, error: "internal_error" }, { status: 500 });
+  }
+}
