@@ -11,7 +11,7 @@ const ALNUM_UNIT_RE = /\b\d+[A-Za-z]{1,3}\b|\b[A-Za-z]{1,3}-?\d+[A-Za-z0-9/-]*\b
 // Remaining digit runs (2+)
 const DIGIT_RUN_RE = /\d{2,}/g;
 // Address keywords - when present, mask the rest of that segment more aggressively
-const ADDRESS_MARKER_RE = /\b(near|landmark|ke\s+paas|sector|road|street|lane|nagar|colony|marg|gali|area|village|city|district|state|address|pata|ghar|मकान|पास|सड़क|मार्ग|அருகில்|தெரு|முகவரி)\b/gi;
+const ADDRESS_MARKER_RE = /\b(near|landmark|ke\s+paas|sector|road|street|lane|nagar|colony|marg|gali|area|village|city|district|state|address|pata|ghar|paas|makaan|mohalla|gaon|shahar|jila|rajya)\b|(?:पास|पता|घर|मकान|गली|मोहल्ला|गाँव|गांव|शहर|जिला|राज्य|अड़ोस|पड़ोस|नज़दीक|नजदीक|அருகில்|முகவரி|வீடு|தெரு|ஊர்|நகரம்|மாவட்டம்|மாநிலம்)/giu;
 
 function assertString(input: unknown): asserts input is string {
   if (typeof input !== "string") throw new Error("mask_input_not_string");
@@ -79,3 +79,4 @@ export function looksSensitiveForLlm(text: string): boolean {
   assertString(text);
   return EMAIL_RE.test(text) || PHONE_RE.test(text) || PINCODE_RE.test(text) || ALNUM_UNIT_RE.test(text) || ADDRESS_MARKER_RE.test(text);
 }
+

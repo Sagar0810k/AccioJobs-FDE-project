@@ -9,6 +9,18 @@ import { createDbRateLimiter } from "@/lib/tms/rate-limit";
 import { createTenantTmsRuntime } from "./tms-runtime";
 import { ensureTenant, getTenantApiKey, upsertShipment, upsertTenantApiKey } from "./sync-db";
 import { createConversation, getConversationById, getConversationByTenantNdr, insertMessage, listMessages } from "./conversation-repo";
+
+async function getExistingEvalConversationByTenantAwb(
+  db: Pick<Pool, "query">,
+  input: { tenantId: string; awb: string },
+): Promise<{ id: string } | null> {
+  if (typeof (db as unknown as { query?: unknown }).query !== "function") return null;
+  const res = await db.query<{ id: string }>(
+    `select id from conversations where tenant_id = $1 and awb = $2 order by created_at desc limit 1`,
+    [input.tenantId, input.awb],
+  );
+  return res.rows[0] ?? null;
+}
 import { handleInboundMessage } from "./orchestrator";
 
 type NdrLike = {
@@ -148,18 +160,31 @@ export async function startOrGetConversationForNdr(input: {
   let tmsClient: Pick<TmsClient, "listNdrs">;
   if (input.tmsClient) {
     tenantId = tenantIdFromApiKey(input.tmsApiKey);
-    await ensureTenant(tenantId);
     tmsClient = input.tmsClient;
   } else {
-    const runtime = await createTenantTmsRuntime({ apiKey: input.tmsApiKey, baseUrl: input.baseUrl });
+    const runtime = await createTenantTmsRuntime({
+      apiKey: input.tmsApiKey,
+      baseUrl: input.baseUrl,
+      ensure: false,
+    });
     tenantId = runtime.tenantId;
     tmsClient = runtime.tmsClient;
   }
-  // Store encrypted key for eval follow-up messages (never logged).
-  await upsertTenantApiKey(tenantId, input.tmsApiKey);
+
+  // Idempotent fast path: if this tenant already has a conversation for this AWB, return it
+  // without requiring TMS availability.
+  const existingByAwb = await getExistingEvalConversationByTenantAwb(db, { tenantId, awb });
+  if (existingByAwb) {
+    const messages = await getOpeningBotMessages(db, existingByAwb.id);
+    return { conversationId: existingByAwb.id, messages };
+  }
 
   const shipment = await loadNdrShipmentFromTms({ awb, tmsClient, tenantId });
   if (!shipment) throw new Error("ndr_not_found");
+
+  // Persist tenant + encrypted key only after TMS lookup succeeds (avoid storing bad keys).
+  await ensureTenant(tenantId);
+  await upsertTenantApiKey(tenantId, input.tmsApiKey);
 
   await upsertShipment({
     tenantId: shipment.tenantId,

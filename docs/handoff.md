@@ -226,3 +226,19 @@ Not done:
 - llm_usage cost/model columns (tokens only stored currently).
 Questions:
 - None.
+## [layer 8 + fixes] backend/main -> reviewer
+Changed:
+- Added reminder worker (lib/service/reminders.ts) wired into tick; reminders claimed atomically (eminded_at + lease), opt-out/state/human/lock/inbound guards, fail-closed when phone_hash missing.
+- Added keepalive table + tick ping ( 05_keepalive_ping.sql, lib/service/keepalive.ts) to keep Supabase active; insert+delete keeps table near-empty. Migration 005 applied.
+- Fixed outbox batch tenant scoping: resolves TMS client per outbox row (stored tenant key) and only falls back to env client for matching env tenant/legacy rows.
+- Hardened eval routes: rate limit + size checks; awb_required mapped to 400; eval start stores tenant key only after successful TMS lookup; AWB fast-path for idempotent start when TMS unavailable.
+- Fixed LLM mask mojibake address markers (Hindi/Tamil/romanized).
+Check with:
+- 
+pm run typecheck && npm run lint && npm test && npm run build
+Not done:
+- Reviewer/breaker review of this delta in progress.
+- Batch-success customer message is still generic "team will confirm" (auditor finding; needs safe template-key persistence).
+- Eval dedupe by client_id not supported (contract has no client_id).
+Questions:
+- None blocking.

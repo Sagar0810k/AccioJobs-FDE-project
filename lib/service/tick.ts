@@ -6,16 +6,21 @@ import { createDbRateLimiter } from "@/lib/tms/rate-limit";
 import { runSyncRuntime } from "./sync-runtime";
 import { processOutboxBatch } from "./orchestrator";
 import { tenantIdFromApiKey } from "./tms-runtime";
+import { processReminders, type ProcessRemindersResult } from "./reminders";
+import { runKeepalivePing } from "./keepalive";
 
 export type TickResult = {
   sync: { pagesProcessed: number; upserted: number; nextPage: number | null };
   outbox: { claimed: number; done: number; retryScheduled: number; failed: number };
+  reminders: ProcessRemindersResult;
+  keepalive: { ok: boolean; deleted: number };
 };
 
 export type TickOptions = {
   perPage?: number;
   maxPages?: number;
   outboxLimit?: number;
+  reminderLimit?: number;
   now?: Date;
   /** Per-request API key (e.g. eval). When omitted, falls back to env TMS_API_KEY. */
   apiKey?: string;
@@ -28,7 +33,7 @@ export type TickOptions = {
 };
 
 /**
- * Server-only tick: bounded sync + bounded outbox drain. No PII/secrets in result.
+ * Server-only tick: bounded sync + bounded outbox drain + bounded reminders. No PII/secrets in result.
  */
 export async function runTick(options?: TickOptions): Promise<TickResult> {
   const env = getEnv();
@@ -56,14 +61,28 @@ export async function runTick(options?: TickOptions): Promise<TickResult> {
       limiter: createDbRateLimiter(),
     });
 
+  const db = options?.db ?? getPool();
+  const now = options?.now ?? new Date();
+
   const outbox = await processOutboxBatch({
     limit: options?.outboxLimit ?? 25,
-    now: options?.now ?? new Date(),
-    db: options?.db ?? getPool(),
+    now,
+    db,
     tmsClient: client,
   });
 
-  return { sync, outbox };
+  const reminders = await processReminders({
+    db,
+    now,
+    limit: options?.reminderLimit ?? 25,
+  });
+
+  const keepalive = await runKeepalivePing({ db, source: "tick", now }).catch(() => ({
+    ok: false,
+    deleted: 0,
+  }));
+
+  return { sync, outbox, reminders, keepalive };
 }
 
 /** Explicit per-tenant tick entrypoint (for eval/future routes). */

@@ -44,11 +44,13 @@ describe("POST /api/tick", () => {
     expect(runTick).not.toHaveBeenCalled();
   });
 
-  it("runs bounded sync+outbox when authorized by bearer token and returns counts only", async () => {
+  it("runs bounded sync+outbox+reminders when authorized by bearer token and returns counts only", async () => {
     getEnv.mockReturnValue({ CRON_SECRET: "secret" });
     runTick.mockResolvedValue({
       sync: { pagesProcessed: 2, upserted: 5, nextPage: null },
       outbox: { claimed: 3, done: 2, retryScheduled: 1, failed: 0 },
+      reminders: { claimed: 1, sent: 1, skipped: 0 },
+      keepalive: { ok: true, deleted: 1 },
     });
 
     const res = await POST(
@@ -60,19 +62,23 @@ describe("POST /api/tick", () => {
     const body = await res.json();
 
     expect(res.status).toBe(200);
-    expect(runTick).toHaveBeenCalledWith({ perPage: 50, maxPages: 2, outboxLimit: 25 });
+    expect(runTick).toHaveBeenCalledWith({ perPage: 50, maxPages: 2, outboxLimit: 25, reminderLimit: 25 });
     expect(body).toEqual({
       ok: true,
       sync: { pagesProcessed: 2, upserted: 5, nextPage: null },
       outbox: { claimed: 3, done: 2, retryScheduled: 1, failed: 0 },
+      reminders: { claimed: 1, sent: 1, skipped: 0 },
+      keepalive: { ok: true, deleted: 1 },
     });
   });
 
-  it("runs bounded sync+outbox when authorized by x-cron-secret header", async () => {
+  it("runs bounded sync+outbox+reminders when authorized by x-cron-secret header", async () => {
     getEnv.mockReturnValue({ CRON_SECRET: "secret" });
     runTick.mockResolvedValue({
       sync: { pagesProcessed: 1, upserted: 0, nextPage: 1 },
       outbox: { claimed: 0, done: 0, retryScheduled: 0, failed: 0 },
+      reminders: { claimed: 0, sent: 0, skipped: 0 },
+      keepalive: { ok: true, deleted: 0 },
     });
 
     const res = await POST(
@@ -83,7 +89,7 @@ describe("POST /api/tick", () => {
     );
 
     expect(res.status).toBe(200);
-    expect(runTick).toHaveBeenCalledWith({ perPage: 50, maxPages: 2, outboxLimit: 25 });
+    expect(runTick).toHaveBeenCalledWith({ perPage: 50, maxPages: 2, outboxLimit: 25, reminderLimit: 25 });
   });
 
   it("returns 500 generic error on failure", async () => {

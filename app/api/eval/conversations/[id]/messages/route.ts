@@ -1,11 +1,17 @@
 ﻿import { NextResponse } from "next/server";
 import { getEnv } from "@/lib/env";
+import { checkRateLimit } from "@/lib/security-rate-limit";
 import { handleEvalConversationMessage } from "@/lib/service/eval";
 
 export const dynamic = "force-dynamic";
 
 function evalEnabled(): boolean {
   return getEnv().ENABLE_EVAL_HOOKS === "true";
+}
+
+function clientIp(request: Request): string {
+  const h = request.headers;
+  return h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip") || "unknown";
 }
 
 export async function POST(
@@ -22,6 +28,11 @@ export async function POST(
     return NextResponse.json({ ok: false, error: "invalid_request" }, { status: 400 });
   }
 
+  const rl = checkRateLimit({ key: `eval:msg:${clientIp(request)}:${id}`, limit: 60, windowMs: 60_000 });
+  if (!rl.ok) {
+    return NextResponse.json({ ok: false, error: "rate_limited" }, { status: 429 });
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -32,6 +43,9 @@ export async function POST(
   const rec = body && typeof body === "object" ? (body as Record<string, unknown>) : null;
   const text = typeof rec?.text === "string" ? rec.text : "";
   if (!text.trim()) {
+    return NextResponse.json({ ok: false, error: "invalid_request" }, { status: 400 });
+  }
+  if (text.length > 2000) {
     return NextResponse.json({ ok: false, error: "invalid_request" }, { status: 400 });
   }
 

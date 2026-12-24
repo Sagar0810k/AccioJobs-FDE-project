@@ -36,7 +36,8 @@ export type TemplateKey =
   | "ask_address_missing"
   | "addr_field_line1"
   | "addr_field_landmark"
-  | "addr_field_pincode";
+  | "addr_field_pincode"
+  | "reminder";
 
 type Dict = Record<TemplateKey, string>;
 
@@ -77,6 +78,7 @@ const EN: Dict = {
   addr_field_landmark: "landmark",
   addr_field_pincode: "6-digit pincode",
   out_of_range: "Please choose a day within the next 3 days (today to day after tomorrow).",
+  reminder: "Just a reminder about your delivery. Please reply with your preferred option, or reply STOP to opt out.",
 };
 
 const HINGLISH: Dict = {
@@ -116,6 +118,7 @@ const HINGLISH: Dict = {
   addr_field_landmark: "landmark",
   addr_field_pincode: "6-digit pincode",
   out_of_range: "Kripya agle 3 din ke andar ka din choose karein (aaj se parso tak).",
+  reminder: "Delivery ke baare mein ek reminder. Kripya apna preferred option reply karein, ya opt out ke liye STOP likhein.",
 };
 
 const HI: Dict = {
@@ -155,6 +158,8 @@ const HI: Dict = {
   addr_field_landmark: "लैंडमार्क",
   addr_field_pincode: "6-अंकों का पिनकोड",
   out_of_range: "कृपया अगले 3 दिनों के भीतर का दिन चुनें (आज से परसों तक)।",
+  reminder: "आपकी डिलीवरी के बारे में एक रिमाइंडर। कृपया अपना पसंदीदा विकल्प भेजें, या ऑप्ट आउट के लिए STOP लिखें।",
+
 };
 
 const TA: Dict = {
@@ -194,6 +199,8 @@ const TA: Dict = {
   addr_field_landmark: "அடையாள இடம்",
   addr_field_pincode: "6 இலக்க பின்கோடு",
   out_of_range: "தயவுசெய்து அடுத்த 3 நாட்களுக்குள் ஒரு நாளை தேர்வு செய்யவும் (இன்று முதல் நாளை மறுநாள் வரை).",
+  reminder: "உங்கள் டெலிவரி பற்றிய நினைவூட்டல். உங்கள் விருப்பத்தை பதில் செய்யவும், அல்லது opt out செய்ய STOP என்று பதிலளிக்கவும்.",
+
 };
 
 const DICTS: Record<Language, Dict> = { en: EN, hinglish: HINGLISH, hi: HI, ta: TA };

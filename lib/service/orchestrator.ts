@@ -36,10 +36,16 @@ import {
 } from "./outbox";
 import { executeOutboxRow } from "./tms-executor";
 import type { TmsClient } from "@/lib/tms/client";
+import { createTmsClient } from "@/lib/tms/client";
+import { createDbRateLimiter } from "@/lib/tms/rate-limit";
+import { getTenantApiKey } from "./sync-db";
+import { getEnv } from "@/lib/env";
+import { tenantIdFromApiKey } from "./tms-runtime";
 import { classifyIntentWithLlm, loadLlmConfigFromEnv, type LlmConfig } from "@/lib/llm/client";
 import { logLlmUsage } from "@/lib/llm/usage";
 
 type Db = Pool;
+type DbQueryer = Pick<Pool, "query"> | Pick<PoolClient, "query">;
 
 async function withTx<T>(db: Db, fn: (client: PoolClient) => Promise<T>): Promise<T> {
   const client = await db.connect();
@@ -754,11 +760,40 @@ async function finalizeOutboxConversation(
   });
 }
 
+async function resolveTmsClientForOutboxRow(
+  _db: DbQueryer,
+  row: OutboxRow,
+  fallback: TmsClient | null | undefined,
+): Promise<TmsClient | null> {
+  const env = getEnv();
+  if (row.tenant_id) {
+    try {
+      const key = await getTenantApiKey(row.tenant_id);
+      if (key) {
+        return createTmsClient({
+          baseUrl: env.TMS_BASE_URL,
+          apiKey: key,
+          tenantId: row.tenant_id,
+          limiter: createDbRateLimiter(),
+        });
+      }
+    } catch {
+      // fall through to safe fallback check
+    }
+    // Tenant-scoped row without stored key: allow only env-single-tenant fallback.
+    const envTenantId = env.TMS_API_KEY ? tenantIdFromApiKey(env.TMS_API_KEY) : null;
+    if (fallback && envTenantId && row.tenant_id === envTenantId) return fallback;
+    return null;
+  }
+  // No tenant scope (legacy row) => use fallback env client.
+  return fallback ?? null;
+}
+
 export async function processOutboxBatch(input: {
   limit: number;
   now: Date;
   db?: Db;
-  tmsClient: TmsClient;
+  tmsClient?: TmsClient | null;
 }): Promise<ProcessOutboxBatchResult> {
   const db = input.db ?? getPool();
   const claimed = await claimOutboxBatch(db, { limit: input.limit, now: input.now });
@@ -767,7 +802,20 @@ export async function processOutboxBatch(input: {
   let failed = 0;
 
   for (const row of claimed) {
-    const exec = await executeOutboxRow(input.tmsClient, row);
+    const tmsClient = await resolveTmsClientForOutboxRow(db, row, input.tmsClient);
+    if (!tmsClient) {
+      const nextRetryAt = nextOutboxRetryAt(row.tries, input.now);
+      await markOutboxRetry(db, {
+        id: row.id,
+        claimToken: row.claim_token,
+        error: "missing_tenant_tms_client",
+        nextRetryAt,
+      });
+      retryScheduled += 1;
+      continue;
+    }
+
+    const exec = await executeOutboxRow(tmsClient, row);
     if (exec.ok) {
       await markOutboxDone(db, { id: row.id, claimToken: row.claim_token });
       // Best-effort: reconcile conversation if inline path crashed after tx commit.

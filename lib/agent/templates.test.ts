@@ -38,6 +38,7 @@ const KEYS = [
   "addr_field_line1",
   "addr_field_landmark",
   "addr_field_pincode",
+  "reminder",
 ] as const;
 
 const LANGS = ["en", "hinglish", "hi", "ta"] as const;
