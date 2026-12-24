@@ -10,10 +10,11 @@ type DarkModeToggleProps = {
 export function DarkModeToggle({ className }: DarkModeToggleProps = {}) {
   // Check for saved preference or system preference, but only on client
   const [isDark, setIsDark] = useState<boolean>(() => {
-    // Server-side: default to system preference (false for light mode)
+    // Server-side: default to light mode
     if (typeof window === "undefined") return false;
     const saved = localStorage.getItem("dellivery-dark-mode");
     if (saved) return saved === "true";
+    // Check system preference
     const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
     return prefersDark;
   });
@@ -59,8 +60,8 @@ export function DarkModeToggle({ className }: DarkModeToggleProps = {}) {
           fill="currentColor"
           aria-hidden="true"
         >
-          <path d="M20.285 21.285a4.5 4.5 0 0 1-6.364-6.365L12 15.255l-4.95-4.95a4.5 4.5 0 0 1-6.364-6.364l1.06-1.06a4.5 4.5 0 0 1 6.364 0l7.132 7.132a4.5 4.5 0 0 1 0 6.365z" />
-          <path d="M13.5 2.5a1 1 0 0 1 1 1v1a1 1 0 1 1-2 0v-1a1 1 0 0 1 1-1zm-4 0a1 1 0 0 1 1 1v6a1 1 0 1 1-2 0v-6a1 1 0 0 1 1-1zm4.5 7.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zm0 5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z" />
+          <circle cx="12" cy="12" r="9" />
+          <path d="M21.338 15.28l-2.845-2.845a6.97 6.97 0 0 0-1.968-5.981l.767-2.845a2.971 2.971 0 0 0-4.317 0L3.987 8.06a2.971 2.971 0 0 0-1.931 2.054l.766 2.845a6.97 6.97 0 0 0-1.968 5.98l-2.844 2.844a2.97 2.97 0 0 0 0 4.244l2.524 1.9l3.58-2.055L21.338 15.28z" />
         </svg>
       ) : (
         <svg
@@ -69,7 +70,8 @@ export function DarkModeToggle({ className }: DarkModeToggleProps = {}) {
           fill="currentColor"
           aria-hidden="true"
         >
-          <path d="M2 4.7a1.3 1.3 0 0 1 1.7.3l1.7 3.1a1.3 1.3 0 0 1-.3 1.7l-3.1-1.7a1.3 1.3 0 0 1-1.7.3L4.7 10H1a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3.3l.3-3.2a1.3 1.3 0 0 1 1.7-.3zM11 10a1 1 0 1 1 0 2 1 1 0 0 1 0-2zm1.7 3.7a1.3 1.3 0 0 1 1.7.3l3.1 1.7a1.3 1.3 0 0 1-.3 1.7l-3.1-1.7a1.3 1.3 0 0 1-1.7-.3L14.7 14H17a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-3.3l-.3 3.2a1.3 1.3 0 0 1-1.7.3L11 18a1 1 0 0 1-1-1v-4z" />
+          <circle cx="12" cy="12" r="5" />
+          <path d="M12 1v6M12 1l4 4M12 1l-4 4M1 12h6v-4H1v4M13 12h6v-4h-6v4M12 13v6m-6-12v6" />
         </svg>
       )}
     </button>
