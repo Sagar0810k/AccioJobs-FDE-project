@@ -8,10 +8,7 @@ function isAuthorized(request: Request, cronSecret: string): boolean {
   const headerSecret = request.headers.get("x-cron-secret");
   if (headerSecret && headerSecret === cronSecret) return true;
   const auth = request.headers.get("authorization");
-  if (auth === "Bearer " + cronSecret) return true;
-  // Legacy fallback only.
-  const querySecret = new URL(request.url).searchParams.get("secret");
-  if (querySecret && querySecret === cronSecret) return true;
+  if (auth === `Bearer ${cronSecret}`) return true;
   return false;
 }
 

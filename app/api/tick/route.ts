@@ -12,7 +12,7 @@ function isAuthorized(request: Request, cronSecret: string): boolean {
   return false;
 }
 
-export async function POST(request: Request) {
+async function handle(request: Request) {
   const env = getEnv();
   if (!env.CRON_SECRET || !isAuthorized(request, env.CRON_SECRET)) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
@@ -25,4 +25,12 @@ export async function POST(request: Request) {
     // Do not leak internals/secrets.
     return NextResponse.json({ ok: false, error: "tick_failed" }, { status: 500 });
   }
+}
+
+export async function POST(request: Request) {
+  return handle(request);
+}
+
+export async function GET(request: Request) {
+  return handle(request);
 }

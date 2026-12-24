@@ -48,7 +48,7 @@ describe("POST /api/webhooks/tms", () => {
     expect(body).toEqual({ ok: true, accepted: true, pagesProcessed: 1, upserted: 2, nextPage: null });
   });
 
-  it("accepts legacy query secret only as fallback", async () => {
+  it("rejects legacy query secret fallback", async () => {
     getEnv.mockReturnValue({ CRON_SECRET: "secret" });
     runSyncRuntime.mockResolvedValue({ pagesProcessed: 1, upserted: 0, nextPage: null });
 
@@ -56,8 +56,8 @@ describe("POST /api/webhooks/tms", () => {
       new Request("http://localhost/api/webhooks/tms?secret=secret", { method: "POST" }),
     );
 
-    expect(res.status).toBe(200);
-    expect(runSyncRuntime).toHaveBeenCalledWith({ perPage: 50, maxPages: 1 });
+    expect(res.status).toBe(401);
+    expect(runSyncRuntime).not.toHaveBeenCalled();
   });
 
   it("prefers/accepts bearer header auth", async () => {
