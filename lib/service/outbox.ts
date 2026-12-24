@@ -116,12 +116,8 @@ export function agentActionToTmsIntent(
 }
 
 function encodeOutboxPayload(payload: unknown): string {
-  // Encrypt sensitive payload at rest (address/pincode). Fallback to plaintext only if encryption fails.
-  try {
-    return canonicalJson({ __enc: encryptJson(payload) });
-  } catch {
-    return canonicalJson(payload);
-  }
+  // Encrypt sensitive payload at rest (address/pincode). Fail closed if encryption fails.
+  return canonicalJson({ __enc: encryptJson(payload) });
 }
 
 export function decodeOutboxPayload(payload: unknown): Record<string, unknown> {
