@@ -150,6 +150,20 @@ function safeTeamConfirmReply(language: Language): string {
   }
 }
 
+function safeConfirmedReply(language: Language): string {
+  // Generic confirmed reply for async reconciled TMS success (no action-specific details available).
+  switch (language) {
+    case "hi":
+      return "Aapka update confirm ho gaya hai.";
+    case "ta":
+      return "Ungal update confirm aagiyadhu.";
+    case "hinglish":
+      return "Aapka update confirm ho gaya hai.";
+    default:
+      return "Your update has been confirmed.";
+  }
+}
+
 function safeTerminalErrorReply(language: Language): string {
   switch (language) {
     case "hi":
@@ -829,8 +843,8 @@ export async function processOutboxBatch(input: {
       // Best-effort: reconcile conversation if inline path crashed after tx commit.
       const successState: ConversationStateName = row.action === "opt_out" ? "OPTED_OUT" : "DONE";
       const lang = await loadConversationLang(db, row.conversation_id);
-      // Use safe generic confirmation (we don't have full context); better than lying.
-      const safeReply = row.action === "opt_out" ? safeOptOutReply(lang) : safeTeamConfirmReply(lang);
+      // Use safe generic confirmation (we don't have full context); better than lying "team will confirm" after success.
+      const safeReply = row.action === "opt_out" ? safeOptOutReply(lang) : safeConfirmedReply(lang);
       await finalizeOutboxConversation(db, row, {
         state: successState,
         handoffReason: null,

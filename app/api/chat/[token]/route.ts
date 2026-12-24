@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
+import { checkRateLimit } from "@/lib/security-rate-limit";
 import { getConversationByPublicToken, listMessages } from "@/lib/service/conversation-repo";
 import { handleInboundMessage } from "@/lib/service/orchestrator";
 
@@ -45,6 +46,12 @@ export async function POST(
   const token = context.params?.token?.trim();
   if (!token) {
     return NextResponse.json({ ok: false, error: "not_found" }, { status: 404 });
+  }
+
+  const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || request.headers.get("x-real-ip") || "unknown";
+  const rl = checkRateLimit({ key: `chat:msg:${ip}:${token}`, limit: 30, windowMs: 60_000 });
+  if (!rl.ok) {
+    return NextResponse.json({ ok: false, error: "rate_limited" }, { status: 429 });
   }
 
   let body: unknown;
