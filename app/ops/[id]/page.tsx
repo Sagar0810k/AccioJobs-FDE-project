@@ -573,7 +573,7 @@ export default function OpsConversationPage() {
                         type="button"
                         onClick={() => void doAction("takeover")}
                         disabled={busy !== null}
-                        className="inline-flex min-h-11 items-center justify-center rounded-card bg-accent px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-50"
+                        className="inline-flex min-h-11 items-center justify-center rounded-card bg-accent px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-accent-dark dark:text-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {busy === "takeover" ? "Taking over..." : "Take over"}
                       </button>
@@ -732,7 +732,7 @@ export default function OpsConversationPage() {
                         disabled={
                           busy !== null || replyBlocked || draft.trim().length === 0 || draft.length > 2000
                         }
-                        className="inline-flex min-h-11 items-center justify-center rounded-card bg-accent px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-50"
+                        className="inline-flex min-h-11 items-center justify-center rounded-card bg-accent px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-accent-dark dark:text-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {busy === "messages" ? "Sending..." : "Send desk reply"}
                       </button>

@@ -8,6 +8,13 @@ vi.mock("@/lib/ops-auth-db", () => ({
   authorizeOpsRequest: (...args: unknown[]) => authorizeOpsRequest(...args),
 }));
 
+const checkRateLimitSharedSafe = vi.fn();
+const hashRateLimitKey = vi.fn((...args: unknown[]) => `key:${args.join("|")}`);
+vi.mock("@/lib/security-rate-limit", () => ({
+  checkRateLimitSharedSafe: (...args: unknown[]) => checkRateLimitSharedSafe(...args),
+  hashRateLimitKey: (...args: unknown[]) => hashRateLimitKey(...args),
+}));
+
 const summarizeConversation = vi.fn();
 vi.mock("@/lib/service/ai-summary", () => ({
   summarizeConversation: (...args: unknown[]) => summarizeConversation(...args),
@@ -25,12 +32,14 @@ describe("POST /api/ops/conversations/[id]/summary", () => {
   beforeEach(() => {
     getPool.mockReset();
     authorizeOpsRequest.mockReset();
+    checkRateLimitSharedSafe.mockReset();
     summarizeConversation.mockReset();
     getPool.mockReturnValue({ query: vi.fn() } as unknown);
     authorizeOpsRequest.mockResolvedValue({
       ok: true,
       actor: { id: null, username: "shared", displayName: "Shared", role: "legacy", kind: "shared" },
     });
+    checkRateLimitSharedSafe.mockResolvedValue({ ok: true, remaining: 2, retryAfterMs: 0 });
   });
 
   it("returns 401 without auth", async () => {

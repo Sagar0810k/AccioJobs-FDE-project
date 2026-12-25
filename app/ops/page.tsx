@@ -633,7 +633,7 @@ export default function OpsPage() {
                     onClick={() => {
                       if (auth) void loadAll(auth);
                     }}
-                    className="mt-3 inline-flex min-h-11 items-center rounded-card bg-accent px-4 py-2 font-medium text-white transition-colors hover:bg-accent-dark"
+                    className="mt-3 inline-flex min-h-11 items-center rounded-card bg-accent px-4 py-2 font-medium text-white transition-colors hover:bg-accent-dark dark:text-gray-800"
                   >
                     Try again
                   </button>

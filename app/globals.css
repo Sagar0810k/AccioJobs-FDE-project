@@ -114,8 +114,10 @@ textarea {
   }
 }
 
-/* Dark mode overrides for colors that are not theme tokens */
-.dark .text-accent { color: #5fd1b3; }
+.dark .text-white { color: var(--c-ink) !important; }
+.dark .text-black { color: var(--c-ink) !important; }
+.dark .bg-white { background-color: var(--c-paper) !important; }
+.dark .bg-black { background-color: var(--c-surface) !important; }
 .dark .bg-red-50, .dark .bg-red-50\/60, .dark .bg-red-50\/70, .dark .bg-red-50\/80 { background-color: #3b1618; }
 .dark .bg-amber-50, .dark .bg-amber-50\/60, .dark .bg-amber-50\/70, .dark .bg-amber-50\/80 { background-color: #36280d; }
 .dark .bg-emerald-50, .dark .bg-emerald-50\/60, .dark .bg-emerald-50\/70, .dark .bg-emerald-50\/80 { background-color: #0f2e22; }
