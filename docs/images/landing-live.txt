@@ -1,0 +1,53 @@
+LANDING PAGE — LIVE STATE (vercel.app, incognito-verified)
+===========================================================
+
+URL: https://acciojobs-fde-project.vercel.app/
+Last verified: 2026-12-25 (this session)
+
+PAGE TITLE: "Dellivery NDR Rescue"
+
+HERO SECTION:
+- Tagline: "Save failed deliveries on chat."
+- Subtitle: "Pilot live · rules-first NDR rescue"
+- Description: "Save failed deliveries on chat."
+
+KEY FEATURES LISTED:
+- Reach: a failed-attempt NDR opens a chat in the customer's language (English, Hinglish, Hindi, Tamil)
+- Rescue: the customer picks a reattempt slot, fixes an address, switches COD → prepaid, requests RTO, or opts out with STOP
+- Confirm: one question per message; every TMS outcome needs an explicit yes (STOP is immediate)
+- Write safely: save intent + durable outbox first, call the TMS with a stable Idempotency-Key, treat timeouts as unknown and retry
+
+HOW IT WORKS SECTION (3 steps):
+01: Reach the customer — A failed-attempt NDR opens a tokenized chat in the customer's language
+02: Confirm the next step — The customer picks a reattempt slot, fixes an address, switches to prepaid, asks for RTO or opts out. Dates, yes/no, pincodes and STOP are handled by rules, not by model guesses. One question per message.
+03: Write back safely — A clear yes becomes a TMS write with idempotency key. Timeout means unknown and is retried via tick with the same key. Terminal 4xx marks failed and hands off to the desk.
+
+LIVE APP BADGE:
+- "Live app" card linking to https://acciojobs-fde-project.vercel.app/
+- Health endpoint: https://acciojobs-fde-project.vercel.app/api/health
+- Repo: https://github.com/Sagar0810k/AccioJobs-FDE-project
+
+LANGUAGES: English, Hindi, Tamil, Hinglish
+
+KEY CONFIRMATION GATE:
+- "Confirmation: One question per message; TMS writes only after an explicit yes"
+- "STOP is immediate" — local opt-out is immediate and durable
+
+DEMO LAUNCHER CTA:
+- "Open ops console"
+- "Start a rescue demo"
+
+TECHNICAL NOTES (from page text):
+- Rules-first, model second: dates, yes/no, dates, pincodes, and confirmations never depend on an LLM
+- Confirmation gate: Reattempt, address update, prepaid switch, and RTO are proposed; no write until yes
+- Idempotent outbox: One intent → one key. Retries after timeouts or crashes use the same key
+- Tenant-safe: Stored tenant TMS keys are encrypted; outbox drain resolves each row's own tenant client
+- Fail-closed safety: Missing/invalid encryption key, masking failure, invalid model output fails safely
+- STOP: Local opt-out is immediate and durable; TMS opt-out write is still retried from the outbox
+- Pincode check: Address updates validate serviceability before writing; a bad pincode asks again, then hands off
+
+VERIFICATION (from earlier browser check):
+- All navigation (Home/Demo/Ops) working
+- Dark mode toggle present
+- /ops page loads with metric cards and alerts
+- /demo page shows the demo launcher flow

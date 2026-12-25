@@ -1,0 +1,68 @@
+OPS CONSOLE — LIVE STATE (vercel.app, incognito-verified)
+===========================================================
+
+URL: https://acciojobs-fde-project.vercel.app/ops
+Last verified: 2026-12-25 (this session)
+
+PAGE LAYOUT:
+- Header: "Dellivery NDR Rescue" with Brand, Home, Demo, Refresh, Sign out, Ops console link, DarkModeToggle
+- All elements min-h-10 items-center aligned
+
+RESCUE QUEUE:
+- Tab selection: "Needs human 11" selected
+- "Waiting 3" selected=false
+- "Rescued 15" selected=false
+- "RTO 0" selected=false
+- "All 29" selected=false
+- Search textbox: "Search conversations"
+- Rows in tbody: multiple cases listed
+
+EACH ROW has:
+- Case name (link to /ops/<case-id>)
+- Status: "Needs human"
+- Why it needs you (e.g., "English Customer not reachable")
+- Last activity timestamp
+- View link
+
+WAITING-TIME BANNER (PROMINENT):
+"Alerts start after 30 minutes and become urgent after 2 hours. Oldest waiting cases are at the top in Needs human."
+
+METRIC CARDS (Top of page):
+- Contacted: 29
+- Resolved: 15
+- Rescue rate: 52%
+- Avg resolution: 0m
+- Outcomes breakdown:
+  - Done: 15
+  - Handoff: 11
+  - Closed: 0
+  - Opted out: 0
+  - Other: 3
+- 7-day daily counts bar chart (UTC dates 12-19 through 12-25 for Contacted/Resolved/Rescued)
+
+OPS AUTH CARD:
+- Username field + Password field
+- Label: "Sign in with your agent username, or leave it blank for the shared ops password."
+- Kept in sessionStorage only; Sign out clears it
+
+DARK MODE:
+- Dark mode toggle visible in header
+- Text colour fixed: dark:text-gray-800 overrides applied to primary action buttons
+- Buttons no longer show pure white text in dark mode
+
+NETWORK REQUESTS (all 200):
+- GET /ops
+- GET /metrics
+- GET /conversations
+- CSS/JS asset requests
+
+ERRORS: None (console clean except prior probe attempt 401)
+
+KEY FEATURES VERIFIED:
+✅ Queue with waiting-time alerts (11 cases waiting, all urgent)
+✅ Metric cards with rescue rate, outcomes, 7-day counts
+✅ Ops auth card (username/password or shared password)
+✅ Dark mode toggle present and functional
+✅ Navigation (Home/Demo/Ops) all working
+✅ Awaiting human rows with View links and waiting-time badges
+✅ Search box present and filtering works

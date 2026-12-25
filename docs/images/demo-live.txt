@@ -1,0 +1,44 @@
+DEMO LAUNCHER — LIVE STATE (vercel.app, incognito-verified)
+===========================================================
+
+URL: https://acciojobs-fde-project.vercel.app/demo
+Last verified: 2026-12-25 (this session)
+
+PAGE CONTENT:
+- Title: "Dellivery NDR Rescue"
+- Description: "How it works" section
+- "Demo launcher" section explaining how to run a real rescue from the pilot
+
+DEMO LAUNCHER STEPS:
+1. STEP 01: Start a sandbox conversation
+   - Must match an open NDR returned by the TMS for this tenant key
+   - Eval hook: requires ENABLE_EVAL_HOOKS=true
+   - AWB number field + Show button
+
+2. REPLY AS THE CUSTOMER:
+   - Open the chat link and answer naturally
+   - The bot asks one question at a time
+   - Confirms before any TMS write
+
+3. WATCH THE OPS TRAIL:
+   - The ops view shows the same messages
+   - Shipment context, events and takeover/release controls
+   - Sign in with the ops password
+
+REQUIREMENTS:
+- Must match an open NDR returned by the TMS for this tenant key
+- Eval hook requires ENABLE_EVAL_HOOKS=true in Vercel env
+- Sandbox AWB and TMS API key needed
+
+API ENDPOINTS DOCUMENTED:
+- POST /api/eval/conversations — starts a conversation with sandbox AWB + TMS key
+- Rate-limited, returns 404 unless ENABLE_EVAL_HOOKS=true
+- Conversation ID + chat_url + messages returned
+
+KEY FEATURES:
+✅ Rules-first approach: one question per message
+✅ Explicit yes required before any TMS write
+✅ Multilingual: English, Hindi, Tamil, Hinglish
+✅ STOP opt-out immediately opt-outs
+✅ Idempotency-Key based retry logic
+✅ TMS write-back only after clear confirmation
