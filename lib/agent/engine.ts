@@ -17,6 +17,7 @@ import {
   type Slot,
 } from "./parse";
 import { detectLanguage, type Language } from "./language";
+import { DEFAULT_BRAND_CONFIG, type BrandConfig } from "../brand/config";
 import {
   addDaysIso,
   allowedDeliveryDates,
@@ -106,7 +107,7 @@ export type HandleMessageInput = {
   /** Cash-on-delivery amount (whole rupees) from shipment context. */
   codAmount?: number | null;
   /** Brand config for tone/allowed actions/languages per brand */
-  brandConfig?: import("./brand/config").BrandConfig;
+  brandConfig?: BrandConfig;
 };
 
 /**
@@ -153,7 +154,7 @@ function confirmText(date: string, slot: Slot, language: Language) {
   return t(language, "confirm_reattempt", { details: reattemptDetails(date, slot, language) });
 }
 
-function formatInrAmount(amount: number, brandConfig?: import("./brand/config").BrandConfig): string {
+function formatInrAmount(amount: number, brandConfig?: BrandConfig): string {
   const cfg = brandConfig ?? DEFAULT_BRAND_CONFIG;
   return new Intl.NumberFormat(cfg.tone.addressForm === "formal" ? "en-IN" : "en-IN", { maximumFractionDigits: 0 }).format(Math.max(0, Math.trunc(amount)));
 }
@@ -243,7 +244,7 @@ function capabilityAllowed(
   const brandConfig = input.brandConfig;
   if (brandConfig && brandConfig.allowedActions) {
     // Brand-specific allowed actions list
-    return brandConfig.allowedActions.includes(action);
+    return brandConfig.allowedActions.includes(action === "payment_mode_prepaid" ? "prepaid_switch" : action);
   }
   const caps = input.capabilities;
   if (!caps) return true;
@@ -347,18 +348,9 @@ function handlePostDone(input: HandleMessageInput, base: AgentState): HandleMess
     hasDateMention(text) ||
     hasSlotMention(text);
 
-  // Accumulate rescue cost when a confirmed outcome is written back.
-  // ₹150–₂00 per RTO avoided / reattempt scheduled; adjust based on brand config.
-  const brandConfig = input.brandConfig ?? DEFAULT_BRAND_CONFIG;
-  const outcomeCost = brandConfig.costPerRescue ?? 150;
-
   if (!wantsReschedule) {
-    // Build state with accumulated rescue cost
-    const stateWithCost: AgentState = {
-      ...base,
-      rescueCost: (base.rescueCost ?? 0) + outcomeCost,
-    };
-    return handoff(stateWithCost, "post_done_change", t(base.language, "handoff_post_done"));
+    return handoff(base, "post_done_change", t(base.language, "handoff_post_done"));
+  }
   if (!capabilityAllowed(input, "reattempt")) {
     return handoff(base, "capability_not_allowed", t(base.language, "handoff"));
   }
