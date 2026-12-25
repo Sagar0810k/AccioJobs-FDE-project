@@ -132,7 +132,7 @@ export function DemoLauncher() {
       <section className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
         <div className="grid gap-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
           <div className="space-y-6">
-            <section className="overflow-hidden rounded-card border border-line bg-white shadow-card">
+            <section className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
               <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-4 sm:px-6">
                 <div>
                   <p className="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">
@@ -159,7 +159,7 @@ export function DemoLauncher() {
                     autoComplete="off"
                     spellCheck={false}
                     maxLength={64}
-                    className="mt-1.5 min-h-12 w-full rounded-card border border-line bg-white px-3.5 py-2.5 font-mono text-sm text-ink placeholder:font-sans placeholder:text-slate-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
+                    className="mt-1.5 min-h-12 w-full rounded-card border border-line bg-surface px-3.5 py-2.5 font-mono text-sm text-ink placeholder:font-sans placeholder:text-slate-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
                   />
                   <p className="mt-1.5 text-xs text-muted">
                     Must match an open NDR returned by the TMS for this tenant key.
@@ -181,7 +181,7 @@ export function DemoLauncher() {
                       autoComplete="off"
                       spellCheck={false}
                       maxLength={256}
-                      className="min-h-12 w-full rounded-card border border-line bg-white px-3.5 py-2.5 pr-20 font-mono text-sm text-ink placeholder:font-sans placeholder:text-slate-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
+                      className="min-h-12 w-full rounded-card border border-line bg-surface px-3.5 py-2.5 pr-20 font-mono text-sm text-ink placeholder:font-sans placeholder:text-slate-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
                     />
                     <button
                       type="button"
@@ -221,7 +221,7 @@ export function DemoLauncher() {
 
             {result && (
               <section
-                className="overflow-hidden rounded-card border border-emerald-200 bg-white shadow-card"
+                className="overflow-hidden rounded-card border border-emerald-200 bg-surface shadow-card"
                 aria-live="polite"
               >
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-100 bg-emerald-50/70 px-5 py-4 sm:px-6">
@@ -234,7 +234,7 @@ export function DemoLauncher() {
                       <p className="font-mono text-[11px] text-emerald-800">ID {result.id}</p>
                     </div>
                   </div>
-                  <span className="rounded-full border border-emerald-200 bg-white px-2.5 py-1 text-xs font-medium text-emerald-800">
+                  <span className="rounded-full border border-emerald-200 bg-surface px-2.5 py-1 text-xs font-medium text-emerald-800">
                     Step 02 · Reply as customer
                   </span>
                 </div>
@@ -273,7 +273,7 @@ export function DemoLauncher() {
                     )}
                     <Link
                       href={`/ops/${encodeURIComponent(result.id)}`}
-                      className="inline-flex min-h-11 items-center justify-center rounded-card border border-line bg-white px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:border-accent/40 hover:text-accent"
+                      className="inline-flex min-h-11 items-center justify-center rounded-card border border-line bg-surface px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:border-accent/40 hover:text-accent"
                     >
                       Open in ops console
                     </Link>
@@ -281,7 +281,7 @@ export function DemoLauncher() {
                       <button
                         type="button"
                         onClick={() => void copyChatLink()}
-                        className="inline-flex min-h-11 items-center justify-center rounded-card border border-line bg-white px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:border-accent/40 hover:text-accent"
+                        className="inline-flex min-h-11 items-center justify-center rounded-card border border-line bg-surface px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:border-accent/40 hover:text-accent"
                       >
                         {copied ? "Link copied" : "Copy chat link"}
                       </button>
@@ -297,7 +297,7 @@ export function DemoLauncher() {
           </div>
 
           <aside className="space-y-6">
-            <section className="rounded-card border border-line bg-white p-5 shadow-card sm:p-6">
+            <section className="rounded-card border border-line bg-surface p-5 shadow-card sm:p-6">
               <h2 className="text-base font-semibold text-ink">How the demo runs</h2>
               <ol className="mt-4 space-y-4">
                 <li className="flex gap-3">
@@ -333,7 +333,7 @@ export function DemoLauncher() {
               </ol>
             </section>
 
-            <section className="rounded-card border border-line bg-white p-5 shadow-card sm:p-6">
+            <section className="rounded-card border border-line bg-surface p-5 shadow-card sm:p-6">
               <h2 className="text-base font-semibold text-ink">Prefer curl?</h2>
               <p className="mt-1.5 text-sm leading-relaxed text-muted">
                 The same eval hook is available as a JSON API.

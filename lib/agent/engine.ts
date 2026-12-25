@@ -345,6 +345,15 @@ export function handleMessage(input: HandleMessageInput): HandleMessageResult {
     const yn = detectYesNo(text);
     const parsed = parseReattemptDetails(text, input.now);
 
+    // A new day we can't deliver on must never fall back to the previously offered day.
+    const requested = resolveDeliveryDate({ text, now: input.now });
+    if (!requested.ok && (requested.reason === "sunday" || requested.reason === "out_of_range") && !parsed.dateNegated) {
+      return reply(
+        { ...base, state: "AWAIT_DETAILS", attempts: 0, context: { ...base.context, date: undefined, slot: parsed.slot ?? base.context.slot } },
+        [t(base.language, requested.reason === "sunday" ? "sunday_unavailable" : "out_of_range")],
+      );
+    }
+
     // If user provided conflicting new details, do not confirm old slot.
     if (yn === "yes") {
       if (hasConflictingReattemptDetails(base, parsed)) {

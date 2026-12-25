@@ -22,7 +22,7 @@ export function OpsLoginCard({
 }: OpsLoginCardProps) {
   return (
     <div className="mx-auto flex w-full max-w-md flex-col items-center py-12 sm:py-20">
-      <div className="w-full rounded-card border border-line bg-white p-6 shadow-card sm:p-8">
+      <div className="w-full rounded-card border border-line bg-surface p-6 shadow-card sm:p-8">
         <div className="flex items-center gap-3">
           <BrandMark className="h-10 w-10" />
           <div>
@@ -42,7 +42,7 @@ export function OpsLoginCard({
               type="password"
               value={passwordInput}
               onChange={(e) => onPasswordChange(e.target.value)}
-              className="mt-1.5 min-h-12 w-full rounded-card border border-line bg-white px-3.5 py-2.5 text-sm text-ink placeholder:text-slate-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
+              className="mt-1.5 min-h-12 w-full rounded-card border border-line bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-slate-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
               autoComplete="current-password"
               placeholder="Enter the shared ops password"
               autoFocus

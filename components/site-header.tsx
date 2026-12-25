@@ -17,18 +17,18 @@ export function SiteHeader() {
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
         <div className="flex items-center gap-3">
           <Brand />
-          <DarkModeToggle className="hidden sm:inline-block" />
           <nav aria-label="Primary" className="flex items-center gap-1 sm:gap-2">
             {NAV.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
-                className="inline-flex min-h-10 items-center rounded-card px-2.5 py-2 text-sm font-medium text-ink-soft transition-colors focus-visible:ring-2 focus-visible:ring-accent/20 hover:bg-white hover:text-ink sm:px-3"
+                className={`${item.accessKey === "h" ? "hidden sm:inline-flex" : "inline-flex"} min-h-10 items-center whitespace-nowrap rounded-card px-2.5 py-2 text-sm font-medium text-ink-soft transition-colors focus-visible:ring-2 focus-visible:ring-accent/20 hover:bg-surface hover:text-ink sm:px-3`}
               >
                 {item.label}
               </Link>
             ))}
           </nav>
+          <DarkModeToggle />
         </div>
       </div>
     </header>

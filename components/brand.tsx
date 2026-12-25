@@ -22,7 +22,7 @@ export function Brand({ href = "/", compact = false }: { href?: string; compact?
       <BrandMark />
       <span className="flex items-baseline gap-2">
         <span className="text-[17px] font-semibold tracking-tight text-ink">Dellivery</span>
-        {!compact && <span className="text-[13px] font-medium text-muted">NDR Rescue</span>}
+        {!compact && <span className="hidden text-[13px] font-medium text-muted sm:inline">NDR Rescue</span>}
       </span>
     </Link>
   );

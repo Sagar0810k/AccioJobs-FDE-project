@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -338,7 +338,7 @@ export default function OpsPage() {
             </div>
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
               {updatedLabel && <span>Updated {updatedLabel}</span>}
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-2.5 py-1">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
                 Auto-refresh every 30s
               </span>
@@ -349,7 +349,7 @@ export default function OpsPage() {
             {metricsLoading && (
               <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
                 {Array.from({ length: 6 }).map((_, i) => (
-                  <div key={i} className="rounded-card border border-line bg-white p-4">
+                  <div key={i} className="rounded-card border border-line bg-surface p-4">
                     <div className="h-3 w-16 animate-pulse rounded bg-slate-200" />
                     <div className="mt-3 h-8 w-12 animate-pulse rounded bg-slate-200" />
                     <div className="mt-2 h-3 w-24 animate-pulse rounded bg-slate-100" />
@@ -372,7 +372,7 @@ export default function OpsPage() {
                         ? "border-emerald-200 bg-emerald-50/60"
                         : m.tone === "warn"
                           ? "border-red-200 bg-red-50/60"
-                          : "border-line bg-white"
+                          : "border-line bg-surface"
                     }`}
                   >
                     <p className="text-xs font-medium text-muted">{m.label}</p>
@@ -385,18 +385,18 @@ export default function OpsPage() {
               </div>
             )}
             {!metricsLoading && !metricsError && metricCards.length === 0 && (
-              <div className="rounded-card border border-line bg-white px-4 py-3 text-sm text-muted">
+              <div className="rounded-card border border-line bg-surface px-4 py-3 text-sm text-muted">
                 No metrics available yet.
               </div>
             )}
           </section>
 
-          <section className="mt-6 overflow-hidden rounded-card border border-line bg-white shadow-card">
+          <section className="mt-6 overflow-hidden rounded-card border border-line bg-surface shadow-card">
             <div className="border-b border-line p-4 sm:p-5">
               <div className="grid grid-cols-2 gap-2 mb-4">
                 <button
                   type="button"
-                  className="rounded-full border border-line bg-white px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent/20"
+                  className="rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent/20"
                   onClick={() => setTab("All")}
                   aria-label="Show all conversations"
                 >
@@ -404,7 +404,7 @@ export default function OpsPage() {
                 </button>
                 <button
                   type="button"
-                  className="rounded-full border border-line bg-white px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent/20"
+                  className="rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent/20"
                   onClick={() => setTab("Needs human")}
                   aria-label="Show conversations needing human review"
                 >
@@ -412,7 +412,7 @@ export default function OpsPage() {
                 </button>
                 <button
                   type="button"
-                  className="rounded-full border border-line bg-white px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent/20"
+                  className="rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent/20"
                   onClick={() => setTab("Waiting")}
                   aria-label="Show waiting conversations"
                 >
@@ -420,7 +420,7 @@ export default function OpsPage() {
                 </button>
                 <button
                   type="button"
-                  className="rounded-full border border-line bg-white px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent/20"
+                  className="rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent/20"
                   onClick={() => setTab("Rescued")}
                   aria-label="Show rescued conversations"
                 >
@@ -428,7 +428,7 @@ export default function OpsPage() {
                 </button>
                 <button
                   type="button"
-                  className="rounded-full border border-line bg-white px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent/20"
+                  className="rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent/20"
                   onClick={() => setTab("RTO")}
                   aria-label="Show RTO conversations"
                 >
@@ -451,13 +451,13 @@ export default function OpsPage() {
                         aria-selected={active}
                         onClick={() => setTab(t)}
                         className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
-                          active ? "bg-white text-ink shadow-soft" : "text-muted hover:text-ink"
+                          active ? "bg-surface text-ink shadow-soft" : "text-muted hover:text-ink"
                         }`}
                       >
                         {t}
                         <span
                           className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold ${
-                            active ? "bg-accent-soft text-accent" : "bg-white/70 text-muted"
+                            active ? "bg-accent-soft text-accent" : "bg-surface/70 text-muted"
                           }`}
                         >
                           {counts[t]}
@@ -485,7 +485,7 @@ export default function OpsPage() {
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="Search AWB, brand, reason..."
-                    className="min-h-11 w-full rounded-card border border-line bg-white py-2 pl-9 pr-3 text-sm text-ink placeholder:text-slate-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
+                    className="min-h-11 w-full rounded-card border border-line bg-surface py-2 pl-9 pr-3 text-sm text-ink placeholder:text-slate-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
                   />
                 </div>
               </div>
@@ -544,7 +544,7 @@ export default function OpsPage() {
                   <button
                     type="button"
                     onClick={clearFilters}
-                    className="mt-5 inline-flex min-h-11 items-center rounded-card border border-line bg-white px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:border-accent/40 hover:text-accent"
+                    className="mt-5 inline-flex min-h-11 items-center rounded-card border border-line bg-surface px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:border-accent/40 hover:text-accent"
                   >
                     Show all conversations
                   </button>
@@ -610,7 +610,7 @@ export default function OpsPage() {
                             <td className="px-5 py-4 text-right">
                               <Link
                                 href={`/ops/${encodeURIComponent(item.id)}`}
-                                className="inline-flex min-h-10 items-center rounded-card border border-line bg-white px-3.5 py-2 text-sm font-semibold text-ink transition-colors hover:border-accent/50 hover:text-accent"
+                                className="inline-flex min-h-10 items-center rounded-card border border-line bg-surface px-3.5 py-2 text-sm font-semibold text-ink transition-colors hover:border-accent/50 hover:text-accent"
                               >
                                 View
                               </Link>
@@ -655,7 +655,7 @@ export default function OpsPage() {
                           </span>
                           <Link
                             href={`/ops/${encodeURIComponent(item.id)}`}
-                            className="inline-flex min-h-10 items-center rounded-card border border-line bg-white px-3.5 py-2 text-sm font-semibold text-ink transition-colors hover:border-accent/50 hover:text-accent"
+                            className="inline-flex min-h-10 items-center rounded-card border border-line bg-surface px-3.5 py-2 text-sm font-semibold text-ink transition-colors hover:border-accent/50 hover:text-accent"
                           >
                             View case
                           </Link>

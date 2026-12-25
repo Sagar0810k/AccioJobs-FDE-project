@@ -47,7 +47,7 @@ export function LiveStatus({ className = "" }: { className?: string }) {
   if (state === "loading") {
     return (
       <div className={`flex flex-wrap items-center gap-2 text-xs text-muted ${className}`} aria-live="polite">
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-2.5 py-1">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1">
           <span className="h-2 w-2 animate-pulse rounded-full bg-slate-400" aria-hidden="true" />
           Checking system status
         </span>
@@ -58,7 +58,7 @@ export function LiveStatus({ className = "" }: { className?: string }) {
   if (state === "error" || !health) {
     return (
       <div className={`flex flex-wrap items-center gap-2 text-xs text-muted ${className}`} role="status">
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-2.5 py-1">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1">
           <Dot tone="warn" /> Status unavailable
         </span>
         <Link href="/api/health" className="font-medium text-accent underline underline-offset-2">
@@ -74,15 +74,15 @@ export function LiveStatus({ className = "" }: { className?: string }) {
 
   return (
     <div className={`flex flex-wrap items-center gap-2 text-xs ${className}`} aria-label="Live system status">
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-2.5 py-1 text-ink-soft">
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-ink-soft">
         <Dot tone={ok ? "ok" : "bad"} />
         {ok ? "Service online" : "Service degraded"}
       </span>
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-2.5 py-1 text-ink-soft">
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-ink-soft">
         <Dot tone={dbOk ? "ok" : "bad"} />
         {dbOk ? "Database connected" : "Database unavailable"}
       </span>
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-2.5 py-1 text-ink-soft">
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-ink-soft">
         <Dot tone={evalOn ? "ok" : "warn"} />
         {evalOn ? "Eval hooks on" : "Eval hooks off"}
       </span>

@@ -1,8 +1,9 @@
-﻿"use client";
+"use client";
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { BrandMark } from "@/components/brand";
+import { DarkModeToggle } from "@/components/dark-mode-toggle";
 import {
   chatSenderLabel,
   formatLanguage,
@@ -44,7 +45,7 @@ function makeId() {
 function statusInfo(state?: string) {
   const s = (state || "").toUpperCase();
   if (s === "OPTED_OUT") {
-    return { label: "Opted out", dot: "bg-slate-400", note: "You have opted out. Reply START if you want help again." };
+    return { label: "Opted out", dot: "bg-slate-400", note: "You have opted out. We will not message you again." };
   }
   if (s === "CLOSED") {
     return { label: "Closed", dot: "bg-slate-400", note: "This chat is closed." };
@@ -86,6 +87,7 @@ export default function CustomerChatPage() {
   const listRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const shouldStickRef = useRef(true);
+  const sendingRef = useRef(false);
 
   const lang = data?.language || "en";
   const closed = (data?.state || "").toUpperCase() === "CLOSED";
@@ -129,6 +131,26 @@ export default function CustomerChatPage() {
     };
   }, [token]);
 
+  // Poll so that replies from the delivery team show up without a reload.
+  useEffect(() => {
+    if (!token || notFound) return;
+    const interval = window.setInterval(async () => {
+      if (sendingRef.current || document.hidden) return;
+      try {
+        const res = await fetch(`/api/chat/${encodeURIComponent(token)}`, { cache: "no-store" });
+        if (!res.ok) return;
+        const payload = (await res.json()) as ChatPayload;
+        if (sendingRef.current || !Array.isArray(payload.messages)) return;
+        setData(payload);
+        setError(null);
+        setMessages((prev) => [...payload.messages, ...prev.filter((m) => m.failed)]);
+      } catch {
+        // try again on the next tick
+      }
+    }, 5000);
+    return () => window.clearInterval(interval);
+  }, [token, notFound]);
+
   function onScroll() {
     const el = listRef.current;
     if (!el) return;
@@ -170,6 +192,7 @@ export default function CustomerChatPage() {
     });
     if (!retryClientId) setInput("");
     setSending(true);
+    sendingRef.current = true;
     try {
       const res = await fetch(`/api/chat/${encodeURIComponent(token)}`, {
         method: "POST",
@@ -207,6 +230,7 @@ export default function CustomerChatPage() {
       );
     } finally {
       setSending(false);
+      sendingRef.current = false;
     }
   }
 
@@ -221,14 +245,14 @@ export default function CustomerChatPage() {
   }
 
   const placeholder = useMemo(() => {
-    if (optedOut) return "Send START to resume";
+    if (optedOut) return "You have opted out";
     if (closed) return "This chat is closed";
     return "Type your reply...";
   }, [closed, optedOut]);
 
   return (
     <main className="flex h-[100dvh] min-h-screen flex-col bg-chat-grid text-ink" lang={lang}>
-      <header className="z-20 shrink-0 border-b border-line bg-white/95 backdrop-blur">
+      <header className="z-20 shrink-0 border-b border-line bg-surface/95 backdrop-blur">
         <div className="mx-auto flex w-full max-w-2xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <BrandMark className="h-9 w-9 shrink-0" />
@@ -237,6 +261,8 @@ export default function CustomerChatPage() {
               <h1 className="truncate text-xs text-muted">Delivery update</h1>
             </div>
           </div>
+          <div className="flex items-center gap-1">
+          <DarkModeToggle />
           <div className="flex flex-col items-end gap-1">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-2.5 py-1 text-xs font-medium text-ink-soft">
               <span className={`h-1.5 w-1.5 rounded-full ${status.dot}`} aria-hidden="true" />
@@ -245,6 +271,7 @@ export default function CustomerChatPage() {
             {data?.language && (
               <span className="text-[11px] text-muted">{formatLanguage(data.language)}</span>
             )}
+          </div>
           </div>
         </div>
         <div className="border-t border-line/70 bg-accent-soft/50">
@@ -280,7 +307,7 @@ export default function CustomerChatPage() {
           )}
 
           {!loading && notFound && (
-            <div className="mx-auto mt-8 max-w-md rounded-card border border-line bg-white p-6 text-center shadow-card">
+            <div className="mx-auto mt-8 max-w-md rounded-card border border-line bg-surface p-6 text-center shadow-card">
               <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-paper text-lg" aria-hidden="true">
                 🔎
               </div>
@@ -293,7 +320,7 @@ export default function CustomerChatPage() {
           )}
 
           {!loading && !notFound && error && (
-            <div className="mx-auto mt-8 max-w-md rounded-card border border-red-200 bg-white p-6 shadow-card" role="alert">
+            <div className="mx-auto mt-8 max-w-md rounded-card border border-red-200 bg-surface p-6 shadow-card" role="alert">
               <h2 className="text-base font-semibold text-red-900">Could not load chat</h2>
               <p className="mt-2 text-sm leading-relaxed text-red-800">{error}</p>
               <button
@@ -307,7 +334,7 @@ export default function CustomerChatPage() {
           )}
 
           {!loading && !notFound && !error && messages.length === 0 && (
-            <div className="mx-auto mt-8 max-w-md rounded-card border border-line bg-white p-6 text-center shadow-card">
+            <div className="mx-auto mt-8 max-w-md rounded-card border border-line bg-surface p-6 text-center shadow-card">
               <h2 className="text-base font-semibold text-ink">No messages yet</h2>
               <p className="mt-2 text-sm leading-relaxed text-muted">
                 Your delivery chat will appear here. You can reply below with your preferred next step.
@@ -337,7 +364,7 @@ export default function CustomerChatPage() {
                             ? "rounded-br-md bg-accent text-white shadow-soft"
                             : desk
                               ? "rounded-bl-md border border-amber-200 bg-amber-50 text-ink shadow-soft"
-                              : "rounded-bl-md border border-line bg-white text-ink shadow-soft"
+                              : "rounded-bl-md border border-line bg-surface text-ink shadow-soft"
                         }`}
                       >
                         <p className="whitespace-pre-wrap break-words">{m.body}</p>
@@ -366,21 +393,18 @@ export default function CustomerChatPage() {
         </div>
       </div>
 
-      <footer className="z-20 shrink-0 border-t border-line bg-white/95 px-4 py-3 backdrop-blur sm:px-6">
+      <footer className="z-20 shrink-0 border-t border-line bg-surface/95 px-4 py-3 backdrop-blur sm:px-6">
         <div className="mx-auto w-full max-w-2xl">
           {sendError && (
             <div className="mb-2 rounded-card border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" role="status">
               {sendError}
             </div>
           )}
-          {optedOut && (
-            <p className="mb-2 text-xs text-muted">You opted out. Send START to resume this chat.</p>
-          )}
           <form onSubmit={onSubmit}>
             <label htmlFor="chat-input" className="sr-only">
               Message
             </label>
-            <div className="flex items-end gap-2 rounded-[22px] border border-line bg-white p-1.5 shadow-soft focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/15">
+            <div className="flex items-end gap-2 rounded-[22px] border border-line bg-surface p-1.5 shadow-soft focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/15">
               <textarea
                 id="chat-input"
                 value={input}

@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -384,7 +384,7 @@ export default function OpsConversationPage() {
             </Link>
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
               {updatedLabel && <span>Updated {updatedLabel}</span>}
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-2.5 py-1">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
                 Auto-refresh every 20s
               </span>
@@ -393,10 +393,10 @@ export default function OpsConversationPage() {
 
           {loading && !data && (
             <div className="mt-6 space-y-4" aria-label="Loading conversation">
-              <div className="h-36 animate-pulse rounded-card border border-line bg-white" />
+              <div className="h-36 animate-pulse rounded-card border border-line bg-surface" />
               <div className="grid gap-6 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,0.7fr)]">
-                <div className="h-[28rem] animate-pulse rounded-card border border-line bg-white" />
-                <div className="h-[28rem] animate-pulse rounded-card border border-line bg-white" />
+                <div className="h-[28rem] animate-pulse rounded-card border border-line bg-surface" />
+                <div className="h-[28rem] animate-pulse rounded-card border border-line bg-surface" />
               </div>
               <p className="sr-only">Loading conversation...</p>
             </div>
@@ -420,7 +420,7 @@ export default function OpsConversationPage() {
           )}
 
           {!loading && !error && !data && (
-            <div className="mt-6 rounded-card border border-line bg-white p-6">
+            <div className="mt-6 rounded-card border border-line bg-surface p-6">
               <h1 className="text-base font-semibold text-ink">Conversation not found</h1>
               <p className="mt-2 text-sm text-muted">
                 This conversation could not be found. It may belong to another environment or the
@@ -437,7 +437,7 @@ export default function OpsConversationPage() {
 
           {!loading && !error && data && (
             <>
-              <section className="mt-5 overflow-hidden rounded-card border border-line bg-white shadow-card">
+              <section className="mt-5 overflow-hidden rounded-card border border-line bg-surface shadow-card">
                 <div className="flex flex-col gap-5 p-5 sm:p-6 lg:flex-row lg:items-start lg:justify-between">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -476,7 +476,7 @@ export default function OpsConversationPage() {
                         href={chatHref}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex min-h-11 items-center justify-center rounded-card border border-line bg-white px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:border-accent/40 hover:text-accent"
+                        className="inline-flex min-h-11 items-center justify-center rounded-card border border-line bg-surface px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:border-accent/40 hover:text-accent"
                       >
                         Open customer chat
                       </a>
@@ -486,7 +486,7 @@ export default function OpsConversationPage() {
                         type="button"
                         onClick={() => void doAction("release")}
                         disabled={busy !== null}
-                        className="inline-flex min-h-11 items-center justify-center rounded-card border border-line bg-white px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:border-accent/40 hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
+                        className="inline-flex min-h-11 items-center justify-center rounded-card border border-line bg-surface px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:border-accent/40 hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {busy === "release" ? "Releasing..." : "Release to bot"}
                       </button>
@@ -530,7 +530,7 @@ export default function OpsConversationPage() {
               )}
 
               <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,0.7fr)]">
-                <section className="overflow-hidden rounded-card border border-line bg-white shadow-card">
+                <section className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4 sm:px-6">
                     <div>
                       <h2 className="text-base font-semibold text-ink">Conversation</h2>
@@ -545,7 +545,7 @@ export default function OpsConversationPage() {
 
                   <div className="max-h-[58vh] overflow-y-auto bg-paper/35 p-4 sm:p-5">
                     {messages.length === 0 ? (
-                      <div className="rounded-card border border-line bg-white p-5 text-sm text-muted">
+                      <div className="rounded-card border border-line bg-surface p-5 text-sm text-muted">
                         No messages yet. The opening message will appear here once the conversation
                         starts.
                       </div>
@@ -574,7 +574,7 @@ export default function OpsConversationPage() {
                                 <div
                                   className={`rounded-bubble border px-4 py-3 text-sm leading-relaxed shadow-soft ${
                                     kind === "customer"
-                                      ? "rounded-bl-md border-line bg-white text-ink"
+                                      ? "rounded-bl-md border-line bg-surface text-ink"
                                       : kind === "desk"
                                         ? "rounded-br-md border-amber-200 bg-amber-50 text-ink"
                                         : "rounded-br-md border-accent/20 bg-accent-soft text-ink"
@@ -620,7 +620,7 @@ export default function OpsConversationPage() {
                             ? "Type a clear, safe reply for the customer..."
                             : "Take over first to type a desk reply..."
                       }
-                      className="mt-2 w-full resize-y rounded-card border border-line bg-white px-3.5 py-2.5 text-sm leading-relaxed text-ink placeholder:text-slate-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:cursor-not-allowed disabled:bg-paper disabled:text-muted"
+                      className="mt-2 w-full resize-y rounded-card border border-line bg-surface px-3.5 py-2.5 text-sm leading-relaxed text-ink placeholder:text-slate-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:cursor-not-allowed disabled:bg-paper disabled:text-muted"
                     />
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                       <p className="text-xs leading-relaxed text-muted">
@@ -662,7 +662,7 @@ export default function OpsConversationPage() {
                     </section>
                   )}
 
-                  <section className="rounded-card border border-line bg-white p-5 shadow-card">
+                  <section className="rounded-card border border-line bg-surface p-5 shadow-card">
                     <h2 className="text-base font-semibold text-ink">Conversation facts</h2>
                     <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
                       <div>
@@ -718,7 +718,7 @@ export default function OpsConversationPage() {
                     )}
                   </section>
 
-                  <section className="rounded-card border border-line bg-white p-5 shadow-card">
+                  <section className="rounded-card border border-line bg-surface p-5 shadow-card">
                     <h2 className="text-base font-semibold text-ink">Shipment context</h2>
                     {shipmentRows.length === 0 ? (
                       <p className="mt-3 text-sm text-muted">No shipment details available.</p>
@@ -739,7 +739,7 @@ export default function OpsConversationPage() {
                     </p>
                   </section>
 
-                  <section className="rounded-card border border-line bg-white p-5 shadow-card">
+                  <section className="rounded-card border border-line bg-surface p-5 shadow-card">
                     <div className="flex items-center justify-between gap-2">
                       <h2 className="text-base font-semibold text-ink">Timeline</h2>
                       <span className="rounded-full border border-line bg-paper px-2.5 py-1 text-xs font-medium text-muted">

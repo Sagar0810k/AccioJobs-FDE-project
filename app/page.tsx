@@ -50,7 +50,7 @@ export default function Home() {
           <div className="relative mx-auto max-w-6xl px-4 pb-16 pt-10 sm:px-6 sm:pb-24 sm:pt-16">
             <div className="grid items-center gap-12 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:gap-14">
               <div className="hero-rise">
-                <p className="inline-flex items-center gap-2 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-medium text-ink-soft shadow-soft">
+                <p className="inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink-soft shadow-soft">
                   <span className="h-1.5 w-1.5 rounded-full bg-signal" aria-hidden="true" />
                   Pilot live · rules-first NDR rescue
                 </p>
@@ -71,7 +71,7 @@ export default function Home() {
                   </Link>
                   <Link
                     href="/ops"
-                    className="inline-flex min-h-12 items-center justify-center rounded-card border border-ink/15 bg-white px-5 py-3 text-sm font-semibold text-ink transition-colors hover:border-accent/40 hover:text-accent"
+                    className="inline-flex min-h-12 items-center justify-center rounded-card border border-ink/15 bg-surface px-5 py-3 text-sm font-semibold text-ink transition-colors hover:border-accent/40 hover:text-accent"
                   >
                     Open ops console
                   </Link>
@@ -100,7 +100,7 @@ export default function Home() {
                   aria-hidden="true"
                   className="absolute -inset-4 -z-10 rounded-[30px] bg-accent/10 blur-2xl"
                 />
-                <div className="overflow-hidden rounded-card border border-line bg-white shadow-lift">
+                <div className="overflow-hidden rounded-card border border-line bg-surface shadow-lift">
                   <div className="flex items-start justify-between gap-4 border-b border-dashed border-line px-5 py-4">
                     <div>
                       <p className="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">
@@ -149,7 +149,7 @@ export default function Home() {
           </div>
         </section>
 
-        <section id="how-it-works" className="scroll-mt-20 border-t border-line bg-white/65">
+        <section id="how-it-works" className="scroll-mt-20 border-t border-line bg-surface/65">
           <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-24">
             <div className="max-w-2xl">
               <p className="text-sm font-semibold text-accent">The rescue loop</p>
@@ -209,7 +209,7 @@ export default function Home() {
                 </p>
                 <Link
                   href="/ops"
-                  className="mt-6 inline-flex min-h-11 items-center rounded-card border border-ink/15 bg-white px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:border-accent/40 hover:text-accent"
+                  className="mt-6 inline-flex min-h-11 items-center rounded-card border border-ink/15 bg-surface px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:border-accent/40 hover:text-accent"
                 >
                   Explore the ops console
                 </Link>
@@ -258,13 +258,13 @@ export default function Home() {
               <div className="flex flex-col gap-3 sm:flex-row lg:flex-col">
                 <Link
                   href="/demo"
-                  className="inline-flex min-h-12 items-center justify-center rounded-card bg-white px-5 py-3 text-sm font-semibold text-ink transition-colors hover:bg-paper"
+                  className="inline-flex min-h-12 items-center justify-center rounded-card bg-surface px-5 py-3 text-sm font-semibold text-ink transition-colors hover:bg-paper"
                 >
                   Open demo launcher
                 </Link>
                 <Link
                   href="/ops"
-                  className="inline-flex min-h-12 items-center justify-center rounded-card border border-white/25 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-white/10"
+                  className="inline-flex min-h-12 items-center justify-center rounded-card border border-white/25 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-surface/10"
                 >
                   Open ops console
                 </Link>

@@ -1,83 +1,33 @@
 "use client";
 
-import { useState, useEffect } from "react";
+const STORAGE_KEY = "dellivery-dark-mode";
 
-type DarkModeToggleProps = {
-  /** Optional className for the toggle button */
-  className?: string;
-};
-
-export function DarkModeToggle({ className }: DarkModeToggleProps = {}) {
-  const [isDark, setIsDark] = useState<boolean>(() => {
-    if (typeof window === "undefined") return false;
-    const saved = localStorage.getItem("dellivery-dark-mode");
-    // Accept only "true" — previous bug saved "false" when dark was ON
-    if (saved === "true") return true;
-    if (saved === "false") return false; // explicitly set light mode
-    // No valid saved preference — check system preference
-    const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-    return prefersDark;
-  });
-
-  useEffect(() => {
-    if (isDark) {
-      document.documentElement.classList.add("dark");
-    } else {
-      document.documentElement.classList.remove("dark");
+// Both icons are rendered and CSS picks one, so server and client markup always match.
+export function DarkModeToggle({ className = "" }: { className?: string }) {
+  function toggle() {
+    const dark = document.documentElement.classList.toggle("dark");
+    try {
+      localStorage.setItem(STORAGE_KEY, String(dark));
+    } catch {
+      // storage blocked: the theme still changes for this visit
     }
-  }, [isDark]);
-
-  const toggleDarkMode = () => {
-    const newDark = !isDark;
-    setIsDark(newDark);
-    localStorage.setItem("dellivery-dark-mode", newDark ? "true" : "false");
-  };
+  }
 
   return (
     <button
-      onClick={toggleDarkMode}
-      className={className}
-      aria-pressed={isDark}
-      aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
-      style={{
-        appearance: "none",
-        border: "none",
-        cursor: "pointer",
-        padding: "8px 16px",
-        borderRadius: "6px",
-        fontFamily: "inherit",
-        fontSize: "inherit",
-        color: "inherit",
-        background: "transparent",
-        margin: 0,
-      }}
+      type="button"
+      onClick={toggle}
+      aria-label="Toggle dark mode"
+      title="Toggle dark mode"
+      className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-card text-ink-soft hover:bg-surface hover:text-ink ${className}`}
     >
-      {isDark ? (
-        <svg
-          className="h-5 w-5"
-          viewBox="0 0 24 24"
-          fill="currentColor"
-          aria-hidden="true"
-        >
-          <circle cx="12" cy="12" r="9" />
-          <path
-            d="M21.338 15.28l-2.845-2.845a6.97 6.97 0 0 0-1.968-5.981l.767-2.845a2.971 2.971 0 0 0-4.317 0L3.987 8.06a2.971 2.971 0 0 0-1.931 2.054l.766 2.845a6.97 6.97 0 0 0-1.968 5.98l-2.844 2.844a2.97 2.97 0 0 0 0 4.244l2.524 1.9l3.58-2.055L21.338 15.28z"
-          />
-        </svg>
-      ) : (
-        <svg
-          className="h-5 w-5"
-          viewBox="0 0 24 24"
-          fill="currentColor"
-          aria-hidden="true"
-        >
-          <circle cx="12" cy="12" r="5" />
-          <line x1="12" y1="1" x2="12" y2="3" />
-          <line x1="12" y1="21" x2="12" y2="23" />
-          <line x1="1" y1="12" x2="3" y2="12" />
-          <line x1="23" y1="12" x2="21" y2="12" />
-        </svg>
-      )}
+      <svg className="h-5 w-5 dark:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+      </svg>
+      <svg className="hidden h-5 w-5 dark:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+      </svg>
     </button>
   );
 }
