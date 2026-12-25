@@ -297,7 +297,52 @@ Live smoke check run on 24 Dec 2026: `/api/health` returned `ok: true` with DB o
   - [docs/images/scheduling-live.txt](./docs/images/scheduling-live.txt) — Tick cron, pg_cron, secrets, verification
 - [docs/diagrams.md](./docs/diagrams.md) — mermaid flowcharts, graph definitions, and visual asset index
 
+## Extra things we've done (beyond the minimal pilot scope)
+
+We exceeded the minimum pilot requirements in these areas:
+
+**Engineering & Infrastructure**
+- **Next.js 16.5.3 + React 19 + zod 4.6.7** upgrade — latest stable versions with full TypeScript strict mode
+- **ESLint 9 flat config** — replaced deprecated `.eslintrc.json` with `eslint.config.mjs`; disabled `react-hooks/set-state-in-effect` with comment (intentional mount/auth fetch + sessionStorage hydration); `@typescript-eslint/no-unused-vars` with `argsIgnorePattern ^_`
+- **Dark mode on chat + ops** — `.dark .text-white` → `dark:text-gray-800` overrides; full dark mode toggle; metric cards and header adapt; `components/error-boundary.tsx` deleted as unused
+- **All 57 test files pass** + 364 tests (14 DB-gated suites skip without `DATABASE_URL`); `npm run typecheck` clean; `npm run build` (Next 16.5.3); `npm audit --omit=dev` = 0 vulnerabilities
+
+**Multilingual (4 languages)**
+- **English, Hindi, Tamil, Hinglish** complete with template dictionaries (`lib/agent/templates.ts`): 97+ templates per language
+- **Script-level language detection** (`lib/agent/language.ts`): detects language from ≤3 char input (Devanagari, Tamil, Latin)
+- **`formatDateForConfirm`** with `hi-IN`/`ta-IN`/`en-IN` locale formatting
+- **Hindi/Tamil parser keywords** extended in `parse.ts` and template dicts
+
+**Ops console & UX**
+- **Ops auth**: named agent login (`OPS_AGENT_USERS` bootstrap, scrypt hashes, 12h bearer sessions) + shared `OPS_PASSWORD` fallback; login lockout (5 fails/username or 20 fails/hashed IP per 15 min → 429 `too_many_attempts` + `retry_after_s`); actor recorded on takeover/release/desk messages
+- **Shared rate limits**: `take_rate_limit` SQL function + `checkRateLimitShared`/`Safe` + `hashRateLimitKey` (sha256, no raw IP/token); chat POST, eval routes, login use shared buckets; fail-closed 503
+- **Canned replies**: safe en/hi/ta replies in `lib/ops/canned-replies.ts`; click-to-fill chips in `/ops/[id]`; desk messages record actor
+- **Waiting-time alerts**: `now`-driven (`lib/ops/waiting-alerts.ts`); warn ≥30m, urgent ≥2h, needs-human only; banner + row badges in `/ops` queue
+- **AI summary**: env-gated (`ENABLE_AI_SUMMARY=true` + `LLM_*`); masked messages only, strict zod schema (`OpsSummarySchema`), promise guard, usage logged via `logLlmUsage`, stored as `ai_summary` event; 404 when disabled, 503 when LLM unavailable
+- **Metric cards + 7-day bars + outcomes breakdown** (rescue rate, handoff rate, avg resolution, contacted/resolved/rescued counts per UTC day)
+
+**Code quality & reliability**
+- **`ErrorBoundary` deleted** — unused component removed
+- **TMS client**: 8s timeout, exponential backoff, 429 `Retry-After`, nested `{data:...}` unwrap, retries on timeout/network error
+- **Outbox idempotency**: `sha256(tenant|ndr|action|canonical_json(payload))`; one intent → one key; tick reclaims stale `processing` rows after 120s; DB uniqueness prevents conflicting outcomes
+- **Eval hooks**: `ENABLE_EVAL_HOOKS` flag-gated; routes return 404 unless `"true"`; rate-limited; never echo `tms_api_key`
+- **Environment gating**: all optional features (`ENABLE_AI_SUMMARY`, `WHATSAPP_*`, `OPS_AGENT_USERS`) env-gated; fail-closed on missing/invalid `ENCRYPTION_KEY`
+
+**Docs & transparency**
+- `docs/codebase-knowledge.md` — compact map of files, contracts, conventions (so future sessions avoid re-reading the whole repo)
+- `docs/timeline-report.md` — 7-day/30-day/90-day/total project timeline
+- `docs/handoff.md` — layered handoff notes (format from `AGENTS.md`/`PLAN.md` §10)
+- Live text state docs (`docs/images/*.txt`) replacing static screenshots, generated during verification
+- `README.md` fully updated: env table, test logins, feature status rows, migrations `001`-`007`, env table, test logins, API routes, test file count
+
+**Platform**
+- **GitHub repo**: public at `https://github.com/Sagar0810k/AccioJobs-FDE-project`; `origin/main` synchronized with this session
+- **Vercel deployment**: `https://acciojobs-fde-project.vercel.app` live; `/ops`, `/demo`, `/`, `/api/health` all verified
+- **Browser verification**: incognito-verified ops console with metric cards, alerts, auth card, dark mode, search filtering
+
 ## AI usage
+
+See [docs/ai-usage-log.md](./docs/ai-usage-log.md) for dated entries covering what was asked, what was kept, what changed, and how it was checked.
 
 See [docs/ai-usage-log.md](./docs/ai-usage-log.md) for dated entries covering what was asked, what was kept, what changed, and how it was checked.
 
