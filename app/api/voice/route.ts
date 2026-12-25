@@ -2,19 +2,12 @@ import { NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
 import { opsUnauthorizedResponse } from "@/lib/ops-auth";
 import { authorizeOpsRequest } from "@/lib/ops-auth-db";
-import twilio from "twilio";
 
 export const dynamic = "force-dynamic";
 
-// Initialize Twilio client - will be null if credentials not configured
-let twilioClient = null;
-try {
-  const twilioAccountSid = process.env.TWILIO_ACCOUNT_SID;
-  const twilioAuthToken = process.env.TWILIO_AUTH_TOKEN;
-  if (twilioAccountSid && twilioAuthToken) {
-    twilioClient = twilio(twilioAccountSid, twilioAuthToken);
-  }
-} catch {}
+// Twilio client initialised lazily below to avoid "Module not found" build error
+// when the twilio SDK is not installed or env vars are absent.
+let twilioClient: any = null;
 
 /**
  * POST /api/voice/call
@@ -37,6 +30,15 @@ export async function POST(
         { ok: false, error: "missing_parameters" },
         { status: 400 }
       );
+    }
+
+    // Lazy-initialise Twilio SDK only when env vars are present.
+    if (!twilioClient && process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN) {
+      try {
+        twilioClient = require("twilio")(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN);
+      } catch {
+        twilioClient = null;
+      }
     }
 
     // If Twilio not configured, return conceptual result
@@ -82,6 +84,15 @@ export async function GET(
   try {
     const auth = await authorizeOpsRequest(getPool(), request, new Date());
     if (!auth.ok) return opsUnauthorizedResponse();
+
+    // Lazy-initialise Twilio SDK only when env vars are present.
+    if (!twilioClient && process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN) {
+      try {
+        twilioClient = require("twilio")(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN);
+      } catch {
+        twilioClient = null;
+      }
+    }
 
     if (!twilioClient) {
       return NextResponse.json({
