@@ -19,3 +19,14 @@ describe("correcting to an unavailable day", () => {
     },
   );
 });
+
+describe("confirming with a payment word", () => {
+  it("still confirms", () => {
+    const result = handleMessage({
+      state: { state: "AWAIT_CONFIRM", language: "en", attempts: 0, context: { actionType: "reattempt", date: "2026-12-26", slot: "morning" } },
+      message: "yes, I will pay cash",
+      now,
+    });
+    expect(result.state.state).toBe("DONE");
+  });
+});

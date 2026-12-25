@@ -21,23 +21,12 @@ export async function GET() {
     ? await dbHealthcheck()
     : { ok: false, error: "DATABASE_URL is not set" };
 
-  // Mask sensitive config from env output
-  const safeEnv = env
-    ? {
-        ...env,
-        // Hide TMS-related secrets
-        TMS_BASE_URL: undefined,
-        TMS_API_KEY: undefined,
-        // Hide any keys ending with secret/key/password
-        ...Object.fromEntries(
-          Object.entries(env).filter(([k]) => !/secret|key|password$/i.test(k))
-        ),
-      }
-    : null;
+  // Public endpoint: expose only what the status badges need.
+  const safeEnv = env ? { ENABLE_EVAL_HOOKS: env.ENABLE_EVAL_HOOKS } : null;
 
   const dbSafe = db?.ok
     ? { ok: true }
-    : { ok: false, error: db.error ?? "DB healthcheck failed" };
+    : { ok: false, error: "DB healthcheck failed" };
   const ok = envOk && db.ok;
   return NextResponse.json(
     {
@@ -45,7 +34,7 @@ export async function GET() {
       service: "dellivery-ndr-rescue",
       time: new Date().toISOString(),
       env: safeEnv ?? null,
-      envError: envError ?? null,
+      envError: envError ? "invalid environment" : null,
       db: dbSafe,
     },
     { status: ok ? 200 : 503 },

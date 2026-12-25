@@ -355,23 +355,6 @@ export function handleMessage(input: HandleMessageInput): HandleMessageResult {
       );
     }
 
-    // Handle common user questions that the rules engine should understand
-    if (detectPromiseRequest(text)) {
-      return reply(base, [t(language, "refuse_promise")]);
-    }
-
-    // Handle "what do I have to pay?" / "COD amount" questions
-    if (text.toLowerCase().includes("pay") || text.toLowerCase().includes("price") || text.toLowerCase().includes("cost")) {
-      if (input.reasonCode === "COD_NOT_READY") {
-        return reply(
-          { ...base, state: "AWAIT_CONFIRM", attempts: 0, context: { ...base.context, actionType: "payment_mode_prepaid" } },
-          [t(base.language, "confirm_prepaid")],
-        );
-      }
-      // For other cases, ask for clarification with a simple message
-      return reply(base, [`Sorry, I didn't understand that. Could you please clarify?`]);
-    }
-
     // If user provided conflicting new details, do not confirm old slot.
     if (yn === "yes") {
       if (hasConflictingReattemptDetails(base, parsed)) {

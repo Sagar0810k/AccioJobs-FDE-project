@@ -402,12 +402,6 @@ export default function OpsConversationPage() {
             </div>
           )}
 
-          {handoffReason && (
-            <div className="mt-6 p-4 rounded-card border border-amber-200 bg-amber-50 text-sm text-amber-900" role="status">
-              <p>A team member will reply soon. Average wait time: 5 minutes.</p>
-            </div>
-          )}
-
           {!loading && error && (
             <div
               className="mt-6 rounded-card border border-red-200 bg-red-50 p-4 text-sm text-red-800"
