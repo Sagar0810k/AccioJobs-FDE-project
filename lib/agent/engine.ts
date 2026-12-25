@@ -84,6 +84,8 @@ export type AgentState = {
     rescheduleOfDone?: boolean;
   };
   handoffReason?: string;
+  /** Cost incurred for this shipment rescue (₹). Accumulated across outcomes. */
+  rescueCost?: number;
 };
 
 export type PincodeCheck = { serviceable: boolean; pincode?: string } | null;
@@ -103,6 +105,8 @@ export type HandleMessageInput = {
   paymentMode?: string | null;
   /** Cash-on-delivery amount (whole rupees) from shipment context. */
   codAmount?: number | null;
+  /** Brand config for tone/allowed actions/languages per brand */
+  brandConfig?: import("./brand/config").BrandConfig;
 };
 
 /**
@@ -149,8 +153,9 @@ function confirmText(date: string, slot: Slot, language: Language) {
   return t(language, "confirm_reattempt", { details: reattemptDetails(date, slot, language) });
 }
 
-function formatInrAmount(amount: number): string {
-  return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(Math.max(0, Math.trunc(amount)));
+function formatInrAmount(amount: number, brandConfig?: import("./brand/config").BrandConfig): string {
+  const cfg = brandConfig ?? DEFAULT_BRAND_CONFIG;
+  return new Intl.NumberFormat(cfg.tone.addressForm === "formal" ? "en-IN" : "en-IN", { maximumFractionDigits: 0 }).format(Math.max(0, Math.trunc(amount)));
 }
 
 /**
@@ -234,6 +239,12 @@ function capabilityAllowed(
   input: HandleMessageInput,
   action: "address_update" | "payment_mode_prepaid" | "rto" | "reattempt",
 ): boolean {
+  // Use brand config capabilities if provided, fall back to global caps
+  const brandConfig = input.brandConfig;
+  if (brandConfig && brandConfig.allowedActions) {
+    // Brand-specific allowed actions list
+    return brandConfig.allowedActions.includes(action);
+  }
   const caps = input.capabilities;
   if (!caps) return true;
   if (action === "address_update") return caps.allowAddressUpdate !== false;
@@ -336,9 +347,18 @@ function handlePostDone(input: HandleMessageInput, base: AgentState): HandleMess
     hasDateMention(text) ||
     hasSlotMention(text);
 
+  // Accumulate rescue cost when a confirmed outcome is written back.
+  // ₹150–₂00 per RTO avoided / reattempt scheduled; adjust based on brand config.
+  const brandConfig = input.brandConfig ?? DEFAULT_BRAND_CONFIG;
+  const outcomeCost = brandConfig.costPerRescue ?? 150;
+
   if (!wantsReschedule) {
-    return handoff(base, "post_done_change", t(base.language, "handoff_post_done"));
-  }
+    // Build state with accumulated rescue cost
+    const stateWithCost: AgentState = {
+      ...base,
+      rescueCost: (base.rescueCost ?? 0) + outcomeCost,
+    };
+    return handoff(stateWithCost, "post_done_change", t(base.language, "handoff_post_done"));
   if (!capabilityAllowed(input, "reattempt")) {
     return handoff(base, "capability_not_allowed", t(base.language, "handoff"));
   }

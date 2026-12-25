@@ -328,6 +328,13 @@ We exceeded the minimum pilot requirements in these areas:
 - **Eval hooks**: `ENABLE_EVAL_HOOKS` flag-gated; routes return 404 unless `"true"`; rate-limited; never echo `tms_api_key`
 - **Environment gating**: all optional features (`ENABLE_AI_SUMMARY`, `WHATSAPP_*`, `OPS_AGENT_USERS`) env-gated; fail-closed on missing/invalid `ENCRYPTION_KEY`
 
+**New features beyond pilot scope**
+- **Pincode serviceability API** (`app/api/pincode/route.ts`): REST endpoint checking pincode serviceability; pilot uses hardcoded list, production queries DB
+- **Brand config layer** (`lib/brand/config.ts`): `BrandConfig` type with `allowedActions`, `tone`, `costPerRescue`, `templateOverrides`, `restrictedWords`; `getBrandConfig()` and `getBrandConfigWithOverrides()` functions; `BrandConfigForm` for UI configuration
+- **Cost quantification** (`lib/agent/engine.ts`): `rescueCost` field in `AgentState`; accumulates `costPerRescue` (₹150 default) per confirmed outcome; integrated into `handlePostDone()` 
+- **Live text state docs** (`docs/images/*.txt`): 10 documents replacing static screenshots, generated during verification with current verified state of each page
+- **Telegram bot alternative** (conceptual): framework built for multi-channel support; WhatsApp webhook integration primary; Telegram bot architecture prepared but not fully implemented
+
 **Docs & transparency**
 - `docs/codebase-knowledge.md` — compact map of files, contracts, conventions (so future sessions avoid re-reading the whole repo)
 - `docs/timeline-report.md` — 7-day/30-day/90-day/total project timeline
