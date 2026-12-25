@@ -245,15 +245,16 @@ describe("eval harness — rules-first rescue (LLM disabled)", () => {
     expect(res.replies.length).toBeGreaterThan(0);
   });
 
-  it("22. change request after DONE hands off instead of performing a second write", () => {
+  it("22. reschedule request after DONE asks to confirm again before writing", () => {
     const res = handleMessage({
       state: state({ state: "DONE", context: { actionType: "reattempt", date: "2025-12-24", slot: "evening" } }),
       message: "please change it to tomorrow morning",
       now,
       reasonCode: "CUSTOMER_NOT_REACHABLE",
     });
-    expect(res.state.state).toBe("HANDOFF");
-    expect(res.actions).toEqual([{ kind: "handoff", reason: "post_done_change" }]);
+    expect(res.state.state).toBe("AWAIT_CONFIRM");
+    expect(res.actions).toEqual([]);
+    expect(res.state.context.rescheduleOfDone).toBe(true);
   });
 
   it("23. Hinglish confirmation works", () => {

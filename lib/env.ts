@@ -31,6 +31,12 @@ const envSchema = z.object({
   ENABLE_EVAL_HOOKS: z.enum(["true", "false"]).default("false"),
   CRON_SECRET: z.string().min(1).optional(),
   OPS_PASSWORD: z.string().min(1).optional(),
+  OPS_AGENT_USERS: z.string().min(1).optional(),
+  ENABLE_AI_SUMMARY: z.enum(["true", "false"]).default("false"),
+  WHATSAPP_VERIFY_TOKEN: z.string().min(1).optional(),
+  WHATSAPP_APP_SECRET: z.string().min(1).optional(),
+  WHATSAPP_ACCESS_TOKEN: z.string().min(1).optional(),
+  WHATSAPP_PHONE_NUMBER_ID: z.string().min(1).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -67,5 +73,11 @@ export function envSummary() {
     ENABLE_EVAL_HOOKS: env.ENABLE_EVAL_HOOKS === "true",
     CRON_SECRET: Boolean(env.CRON_SECRET),
     OPS_PASSWORD: Boolean(env.OPS_PASSWORD),
+    OPS_AGENT_USERS: Boolean(env.OPS_AGENT_USERS),
+    ENABLE_AI_SUMMARY: env.ENABLE_AI_SUMMARY === "true",
+    WHATSAPP_VERIFY_TOKEN: Boolean(env.WHATSAPP_VERIFY_TOKEN),
+    WHATSAPP_APP_SECRET: Boolean(env.WHATSAPP_APP_SECRET),
+    WHATSAPP_ACCESS_TOKEN: Boolean(env.WHATSAPP_ACCESS_TOKEN),
+    WHATSAPP_PHONE_NUMBER_ID: Boolean(env.WHATSAPP_PHONE_NUMBER_ID),
   };
 }

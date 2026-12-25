@@ -3,6 +3,7 @@ import {
   detectDateNegation,
   detectKeepIntent,
   detectOptOut,
+  detectPaymentQuestion,
   detectPrepaidIntent,
   detectPromiseRequest,
   detectRescheduleIntent,
@@ -18,6 +19,9 @@ import {
 import { detectLanguage, type Language } from "./language";
 import {
   addDaysIso,
+  allowedDeliveryDates,
+  formatAllowedDates,
+  formatDateForLanguage,
   isSlotPastForDate,
   isSundayIst,
   istDateISO,
@@ -76,6 +80,8 @@ export type AgentState = {
     pincode?: string;
     actionType?: "reattempt" | "address_update" | "payment_mode_prepaid" | "rto";
     badPincodeCount?: number;
+    /** True when the customer is rescheduling after an earlier confirmed outcome. */
+    rescheduleOfDone?: boolean;
   };
   handoffReason?: string;
 };
@@ -93,6 +99,10 @@ export type HandleMessageInput = {
   capabilities?: { allowPrepaid?: boolean; allowRto?: boolean; allowAddressUpdate?: boolean; allowReattempt?: boolean };
   mode?: "bot" | "human";
   llm?: LlmHint;
+  /** Payment mode from shipment context (e.g. COD / prepaid). No PII. */
+  paymentMode?: string | null;
+  /** Cash-on-delivery amount (whole rupees) from shipment context. */
+  codAmount?: number | null;
 };
 
 /**
@@ -121,13 +131,51 @@ function withAction(state: AgentState, actions: AgentAction[], replies: string[]
   return { state, replies, actions, ...extra };
 }
 
-function formatDateForConfirm(isoDate: string): string {
-  const d = new Date(`${isoDate}T00:00:00Z`);
-  return d.toLocaleDateString("en-IN", { weekday: "short", day: "2-digit", month: "short", timeZone: "UTC" });
+function slotLabel(slot: Slot, language: Language): string {
+  if (slot === "morning") return t(language, "slot_morning");
+  if (slot === "afternoon") return t(language, "slot_afternoon");
+  return t(language, "slot_evening");
+}
+
+function allowedText(now: Date, language: Language): string {
+  return formatAllowedDates(allowedDeliveryDates(now), language);
+}
+
+function reattemptDetails(date: string, slot: Slot, language: Language): string {
+  return `${formatDateForLanguage(date, language)}, ${slotLabel(slot, language)}`;
 }
 
 function confirmText(date: string, slot: Slot, language: Language) {
-  return t(language, "confirm_reattempt", { details: `${formatDateForConfirm(date)}, ${slot}` });
+  return t(language, "confirm_reattempt", { details: reattemptDetails(date, slot, language) });
+}
+
+function formatInrAmount(amount: number): string {
+  return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(Math.max(0, Math.trunc(amount)));
+}
+
+/**
+ * Answer payment questions from shipment context only. Never guesses an amount:
+ * unknown payment info hands off to a human.
+ */
+function answerPaymentQuestion(input: HandleMessageInput, base: AgentState): HandleMessageResult | null {
+  if (!detectPaymentQuestion(input.message)) return null;
+  const mode = (input.paymentMode ?? "").trim().toLowerCase();
+  const rawAmount = input.codAmount;
+  const amount =
+    typeof rawAmount === "number" && Number.isFinite(rawAmount) && rawAmount >= 0
+      ? Math.trunc(rawAmount)
+      : null;
+  const isCod = /\b(cod|cash)\b/.test(mode) || mode.includes("cash_on_delivery");
+  const isPrepaid = /\b(prepaid|online|paid|upi|card)\b/.test(mode);
+  if (isCod && amount !== null && amount > 0) {
+    return reply({ ...base, attempts: 0 }, [
+      t(base.language, "pay_cod_amount", { amount: formatInrAmount(amount) }),
+    ]);
+  }
+  if (isPrepaid || (isCod && amount === 0)) {
+    return reply({ ...base, attempts: 0 }, [t(base.language, "pay_prepaid")]);
+  }
+  return handoff(base, "payment_info_missing", t(base.language, "pay_unknown"));
 }
 
 export function getOpening(reasonCode: string | undefined, language: Language): { text: string; debug?: EngineDebug } {
@@ -259,6 +307,87 @@ function hasConflictingReattemptDetails(state: AgentState, parsed: { date?: stri
   return false;
 }
 
+function isDateBookable(dateIso: string, now: Date): boolean {
+  const todayIso = istDateISO(now);
+  const lastIso = addDaysIso(todayIso, 3);
+  if (dateIso < todayIso || dateIso > lastIso) return false;
+  return !isSundayIst(dateIso);
+}
+
+/**
+ * Handles messages after an outcome was already confirmed (state DONE).
+ * A reschedule request restarts the reattempt flow (with explicit re-confirmation);
+ * any other message still goes to a human.
+ */
+function handlePostDone(input: HandleMessageInput, base: AgentState): HandleMessageResult {
+  const text = input.message.trim();
+  const slotNegated = detectSlotNegation(text);
+  const dateNegated = detectDateNegation(text);
+  const slot = !slotNegated ? detectSlot(text) : null;
+  const dateRes = !dateNegated
+    ? resolveDeliveryDate({ text, now: input.now })
+    : { ok: false as const, reason: "unknown" as const, suggestions: [], allowed: allowedDeliveryDates(input.now) };
+  const hasDate = dateRes.ok;
+  const hasSlot = slot !== null;
+  const wantsReschedule =
+    detectRescheduleIntent(text) ||
+    hasDate ||
+    hasSlot ||
+    hasDateMention(text) ||
+    hasSlotMention(text);
+
+  if (!wantsReschedule) {
+    return handoff(base, "post_done_change", t(base.language, "handoff_post_done"));
+  }
+  if (!capabilityAllowed(input, "reattempt")) {
+    return handoff(base, "capability_not_allowed", t(base.language, "handoff"));
+  }
+
+  const freshContext: AgentState["context"] = { actionType: "reattempt", rescheduleOfDone: true };
+
+  if ((dateNegated && hasDateMention(text)) || (slotNegated && hasSlotMention(text))) {
+    if (!hasDate && !hasSlot) {
+      return reply({ ...base, state: "AWAIT_DETAILS", attempts: 0, context: freshContext }, [
+        t(base.language, "ask_day_slot_change"),
+      ]);
+    }
+  }
+
+  if (!dateRes.ok && !dateNegated && dateRes.reason === "sunday") {
+    return reply({ ...base, state: "AWAIT_DETAILS", attempts: 0, context: freshContext }, [
+      t(base.language, "sunday_unavailable", { allowed: allowedText(input.now, base.language) }),
+    ]);
+  }
+  if (!dateRes.ok && !dateNegated && dateRes.reason === "out_of_range") {
+    return reply({ ...base, state: "AWAIT_DETAILS", attempts: 0, context: freshContext }, [
+      t(base.language, "out_of_range", { allowed: allowedText(input.now, base.language) }),
+    ]);
+  }
+
+  const next: AgentState = { ...base, state: "AWAIT_DETAILS", attempts: 0, context: { ...freshContext } };
+  if (hasDate) {
+    next.context.date = dateRes.date;
+  } else if (
+    !dateNegated &&
+    hasSlot &&
+    typeof base.context.date === "string" &&
+    isDateBookable(base.context.date, input.now)
+  ) {
+    // Slot-only change ("make it evening") keeps the previous date only if still bookable.
+    next.context.date = base.context.date;
+  }
+  if (hasSlot) next.context.slot = slot;
+
+  if (!next.context.date) return reply(next, [t(next.language, "ask_day")]);
+  if (!next.context.slot) return reply(next, [t(next.language, "ask_slot")]);
+  if (isSlotPastForDate(next.context.date, next.context.slot, input.now)) {
+    next.context.slot = undefined;
+    return reply(next, [slotOverReply(next.language, input.now)]);
+  }
+  next.state = "AWAIT_CONFIRM";
+  return reply(next, [confirmText(next.context.date, next.context.slot, next.language)]);
+}
+
 function applyLlmHint(input: HandleMessageInput, base: AgentState): HandleMessageResult | null {
   const hint = input.llm;
   if (!hint || typeof hint.confidence !== "number" || hint.confidence < 0.55) return null;
@@ -325,9 +454,13 @@ export function handleMessage(input: HandleMessageInput): HandleMessageResult {
     return { state: base, replies: [], actions: [], debug: { reason: "human_mode" } };
   }
 
-  // Post-DONE change request guard
+  // Payment questions are answered from shipment context; keep the current flow state.
+  const payment = answerPaymentQuestion(input, base);
+  if (payment) return payment;
+
+  // Post-DONE: allow a reschedule request (re-confirmed before any write); hand off anything else.
   if (base.state === "DONE") {
-    return handoff(base, "post_done_change", t(language, "handoff_post_done"));
+    return handlePostDone(input, base);
   }
 
   // 3. Abuse (rule-first). Abusive+useful continues.
@@ -351,7 +484,7 @@ export function handleMessage(input: HandleMessageInput): HandleMessageResult {
       const key = requested.reason === "sunday" ? "sunday_unavailable" : "out_of_range";
       return reply(
         { ...base, state: "AWAIT_DETAILS", attempts: 0, context: { ...base.context, date: undefined, slot: parsed.slot ?? base.context.slot } },
-        [t(base.language, key)],
+        [t(base.language, key, { allowed: allowedText(input.now, base.language) })],
       );
     }
 
@@ -392,7 +525,7 @@ export function handleMessage(input: HandleMessageInput): HandleMessageResult {
         return withAction(
           { ...base, state: "DONE", attempts: 0 },
           [{ kind: "reattempt", date: base.context.date, slot: base.context.slot }],
-          [t(language, "confirmed_reattempt", { details: `${formatDateForConfirm(base.context.date)}, ${base.context.slot}` })],
+          [t(language, "confirmed_reattempt", { details: reattemptDetails(base.context.date, base.context.slot, language) })],
         );
       }
       if (base.context.actionType === "address_update" && base.context.line1 && base.context.landmark && base.context.pincode) {
@@ -604,13 +737,13 @@ export function handleMessage(input: HandleMessageInput): HandleMessageResult {
   if (!dateRes.ok && dateRes.reason === "sunday" && !dateNegated) {
     return reply(
       { ...base, state: "AWAIT_DETAILS", attempts: 0 },
-      [t(base.language, "sunday_unavailable")],
+      [t(base.language, "sunday_unavailable", { allowed: allowedText(input.now, base.language) })],
     );
   }
   if (!dateRes.ok && dateRes.reason === "out_of_range" && !dateNegated) {
     return reply(
       { ...base, state: "AWAIT_DETAILS", attempts: 0 },
-      [t(base.language, "out_of_range")],
+      [t(base.language, "out_of_range", { allowed: allowedText(input.now, base.language) })],
     );
   }
 

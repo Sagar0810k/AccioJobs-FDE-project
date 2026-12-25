@@ -5,6 +5,15 @@ import { useParams } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { OpsHeader } from "@/components/ops-header";
 import { OpsLoginCard } from "@/components/ops-login";
+import { getCannedReplies } from "@/lib/ops/canned-replies";
+import {
+  clearStoredOpsAuth,
+  getStoredOpsAuth,
+  loginOps,
+  logoutOps,
+  opsAuthHeaders,
+  type OpsStoredAuth,
+} from "@/lib/ui/ops-auth-client";
 import {
   eventAccent,
   eventLabel,
@@ -67,22 +76,14 @@ type DetailResponse = {
   error?: string;
 };
 
+type SummaryData = {
+  summary: string;
+  key_points?: string[];
+  next_step?: string;
+  model?: string;
+};
+
 const REDACTED_KEYS = ["phone", "mobile", "email", "address", "name"];
-
-function getStoredPassword() {
-  if (typeof window === "undefined") return "";
-  return window.sessionStorage.getItem("ops_password") || "";
-}
-
-function storePassword(v: string) {
-  if (typeof window === "undefined") return;
-  window.sessionStorage.setItem("ops_password", v);
-}
-
-function clearStoredPassword() {
-  if (typeof window === "undefined") return;
-  window.sessionStorage.removeItem("ops_password");
-}
 
 function isSensitiveKey(key: string): boolean {
   const k = key.toLowerCase();
@@ -118,13 +119,34 @@ function messageSenderLabel(m: Message): string {
   return "Agent";
 }
 
+function getLatestAiSummary(events: EventItem[]): SummaryData | null {
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const ev = events[i];
+    if (!ev || ev.type !== "ai_summary") continue;
+    const detail =
+      ev.detail && typeof ev.detail === "object" ? (ev.detail as Record<string, unknown>) : null;
+    if (!detail || typeof detail.summary !== "string" || !detail.summary) continue;
+    return {
+      summary: detail.summary,
+      key_points: Array.isArray(detail.key_points)
+        ? detail.key_points.filter((x): x is string => typeof x === "string")
+        : [],
+      next_step: typeof detail.next_step === "string" ? detail.next_step : undefined,
+      model: typeof detail.model === "string" ? detail.model : undefined,
+    };
+  }
+  return null;
+}
+
 export default function OpsConversationPage() {
   const params = useParams<{ id: string }>();
   const id = typeof params?.id === "string" ? params.id : "";
 
-  const [password, setPasswordState] = useState("");
+  const [usernameInput, setUsernameInput] = useState("");
   const [passwordInput, setPasswordInput] = useState("");
-  const [authed, setAuthed] = useState(false);
+  const [auth, setAuth] = useState<OpsStoredAuth | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
+  const authed = auth !== null;
   const [data, setData] = useState<DetailResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -133,18 +155,17 @@ export default function OpsConversationPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [summaryData, setSummaryData] = useState<SummaryData | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
 
   useEffect(() => {
-    const p = getStoredPassword();
-    if (p) {
-      setPasswordState(p);
-      setPasswordInput(p);
-      setAuthed(true);
-    }
+    const stored = getStoredOpsAuth();
+    if (stored) setAuth(stored);
   }, []);
 
   const load = useCallback(
-    async (pw: string, silent = false) => {
+    async (authArg: OpsStoredAuth, silent = false) => {
       if (!id) return;
       if (!silent) {
         setLoading(true);
@@ -152,16 +173,15 @@ export default function OpsConversationPage() {
       }
       try {
         const res = await fetch(`/api/ops/conversations/${encodeURIComponent(id)}`, {
-          headers: { "x-ops-password": pw },
+          headers: opsAuthHeaders(authArg),
           cache: "no-store",
         });
         if (res.status === 401 || res.status === 403) {
-          clearStoredPassword();
-          setAuthed(false);
-          setPasswordState("");
+          clearStoredOpsAuth();
+          setAuth(null);
           setPasswordInput("");
           setData(null);
-          setError("Wrong password or access denied. Enter the ops password to continue.");
+          setError("Session expired or access denied. Sign in again to continue.");
           return;
         }
         const json = (await res.json().catch(() => null)) as DetailResponse | null;
@@ -169,8 +189,6 @@ export default function OpsConversationPage() {
           throw new Error((json && json.error) || `Could not load conversation (${res.status})`);
         }
         setData(json);
-        setAuthed(true);
-        storePassword(pw);
         setLastUpdated(new Date());
         if (!silent) setError(null);
       } catch (e) {
@@ -185,21 +203,21 @@ export default function OpsConversationPage() {
   );
 
   useEffect(() => {
-    if (authed && password && id) void load(password);
-  }, [authed, password, id, load]);
+    if (auth && id) void load(auth);
+  }, [auth, id, load]);
 
   useEffect(() => {
-    if (!authed || !password || !id) return;
+    if (!auth || !id) return;
     const interval = window.setInterval(() => {
       if (document.visibilityState === "visible" && !busy) {
-        void load(password, true);
+        void load(auth, true);
       }
     }, 20_000);
     return () => window.clearInterval(interval);
-  }, [authed, password, id, busy, load]);
+  }, [auth, id, busy, load]);
 
   async function doAction(action: "takeover" | "release" | "messages") {
-    if (!password || !id) return;
+    if (!auth || !id) return;
     setActionErr(null);
     setActionMsg(null);
 
@@ -229,7 +247,7 @@ export default function OpsConversationPage() {
       const res = await fetch(`/api/ops/conversations/${encodeURIComponent(id)}/${action}`, {
         method: "POST",
         headers: {
-          "x-ops-password": password,
+          ...opsAuthHeaders(auth),
           ...(body ? { "Content-Type": "application/json" } : {}),
         },
         body,
@@ -242,11 +260,10 @@ export default function OpsConversationPage() {
       } | null;
       if (!res.ok) {
         if (res.status === 401 || res.status === 403) {
-          clearStoredPassword();
-          setAuthed(false);
-          setPasswordState("");
+          clearStoredOpsAuth();
+          setAuth(null);
           setPasswordInput("");
-          setError("Wrong password or access denied. Enter the ops password to continue.");
+          setError("Session expired or access denied. Sign in again to continue.");
           return;
         }
         throw new Error((json && (json.error || json.message)) || `Action failed (${res.status})`);
@@ -259,7 +276,7 @@ export default function OpsConversationPage() {
         setActionMsg("Desk reply sent to the customer.");
         setDraft("");
       }
-      await load(password, true);
+      await load(auth, true);
     } catch (e) {
       setActionErr(e instanceof Error ? e.message : "Action failed.");
     } finally {
@@ -267,21 +284,73 @@ export default function OpsConversationPage() {
     }
   }
 
-  function onLogin(e: FormEvent) {
-    e.preventDefault();
-    const p = passwordInput.trim();
-    if (!p) return;
-    setError(null);
-    storePassword(p);
-    setPasswordState(p);
-    setAuthed(true);
+  async function generateSummary() {
+    if (!auth || !id || summaryLoading) return;
+    setSummaryLoading(true);
+    setSummaryError(null);
+    try {
+      const res = await fetch(`/api/ops/conversations/${encodeURIComponent(id)}/summary`, {
+        method: "POST",
+        headers: opsAuthHeaders(auth),
+      });
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+        summary?: SummaryData;
+        model?: string;
+      } | null;
+      if (res.status === 401 || res.status === 403) {
+        clearStoredOpsAuth();
+        setAuth(null);
+        setPasswordInput("");
+        setError("Session expired or access denied. Sign in again to continue.");
+        return;
+      }
+      if (res.status === 404) {
+        setSummaryError("AI summaries are turned off on this deployment.");
+        return;
+      }
+      if (res.status === 503) {
+        setSummaryError("The AI model is not configured or unavailable right now.");
+        return;
+      }
+      if (!res.ok || !json?.summary) {
+        setSummaryError("Could not generate a summary right now. Try again later.");
+        return;
+      }
+      setSummaryData({ ...json.summary, model: json.model ?? json.summary.model });
+      if (auth) void load(auth, true);
+    } catch {
+      setSummaryError("Could not generate a summary. Check your connection and try again.");
+    } finally {
+      setSummaryLoading(false);
+    }
   }
 
-  function onSignOut() {
-    clearStoredPassword();
-    setPasswordState("");
+  async function onLogin(e: FormEvent) {
+    e.preventDefault();
+    const p = passwordInput;
+    if (!p || signingIn) return;
+    setError(null);
+    setSigningIn(true);
+    try {
+      const result = await loginOps({ username: usernameInput, password: p });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      const stored = getStoredOpsAuth();
+      setAuth(stored ?? { kind: "password", password: p });
+      setPasswordInput("");
+    } finally {
+      setSigningIn(false);
+    }
+  }
+
+  async function onSignOut() {
+    await logoutOps(auth);
+    setAuth(null);
     setPasswordInput("");
-    setAuthed(false);
     setData(null);
     setError(null);
     setActionMsg(null);
@@ -293,6 +362,10 @@ export default function OpsConversationPage() {
   const shipment = data?.shipment && typeof data.shipment === "object" ? data.shipment : null;
   const messages = useMemo(() => (Array.isArray(data?.messages) ? data!.messages! : []), [data]);
   const events = useMemo(() => (Array.isArray(data?.events) ? data!.events! : []), [data]);
+  const language = typeof conversation?.language === "string" ? conversation.language : null;
+  const cannedReplies = useMemo(() => getCannedReplies(language), [language]);
+  const latestStoredSummary = getLatestAiSummary(events);
+  const shownSummary = summaryData ?? latestStoredSummary;
 
   const rawState = (conversation?.state || conversation?.status || "").toUpperCase();
   const statusLabel = queueStatusLabel({
@@ -349,8 +422,8 @@ export default function OpsConversationPage() {
   return (
     <div className="min-h-screen bg-paper">
       <OpsHeader
-        onRefresh={authed ? () => void load(password) : undefined}
-        onSignOut={authed ? onSignOut : undefined}
+        onRefresh={auth ? () => void load(auth) : undefined}
+        onSignOut={auth ? onSignOut : undefined}
         busy={loading}
       />
 
@@ -363,12 +436,15 @@ export default function OpsConversationPage() {
           <div className="relative mx-auto max-w-6xl px-4 sm:px-6">
             <OpsLoginCard
               title="Conversation detail"
-              description="Sign in with the shared ops password to see the full conversation, shipment context and timeline, then take over or reply as the desk."
+              description="Sign in with your agent username (or the shared ops password) to see the full conversation, shipment context and timeline, then take over or reply as the desk."
+              usernameInput={usernameInput}
+              onUsernameChange={setUsernameInput}
               passwordInput={passwordInput}
               onPasswordChange={setPasswordInput}
               onSubmit={onLogin}
               error={error}
               submitLabel="Open conversation"
+              busy={signingIn}
             />
           </div>
         </main>
@@ -411,7 +487,9 @@ export default function OpsConversationPage() {
               <p className="mt-1">{error}</p>
               <button
                 type="button"
-                onClick={() => void load(password)}
+                onClick={() => {
+                  if (auth) void load(auth);
+                }}
                 className="mt-3 inline-flex min-h-11 items-center rounded-card bg-accent px-4 py-2 font-medium text-white transition-colors hover:bg-accent-dark"
               >
                 Try again
@@ -606,6 +684,22 @@ export default function OpsConversationPage() {
                       </label>
                       <span className="text-[11px] text-muted">{draft.length}/2000</span>
                     </div>
+                    {!replyBlocked && (
+                      <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Canned replies">
+                        {cannedReplies.map((reply) => (
+                          <button
+                            key={reply.id}
+                            type="button"
+                            onClick={() => setDraft(reply.text)}
+                            disabled={busy !== null}
+                            title={reply.text}
+                            className="inline-flex min-h-8 items-center rounded-full border border-line bg-paper px-2.5 py-1 text-xs font-medium text-ink-soft transition-colors hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {reply.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     <textarea
                       id="desk-message"
                       value={draft}
@@ -647,6 +741,54 @@ export default function OpsConversationPage() {
                 </section>
 
                 <div className="space-y-6">
+                  <section
+                    className="rounded-card border border-line bg-surface p-5 shadow-card"
+                    aria-label="AI summary"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h2 className="text-base font-semibold text-ink">AI summary</h2>
+                      <button
+                        type="button"
+                        onClick={() => void generateSummary()}
+                        disabled={summaryLoading || busy !== null}
+                        className="inline-flex min-h-9 items-center rounded-card border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink transition-colors hover:border-accent/50 hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {summaryLoading ? "Summarizing..." : shownSummary ? "Regenerate" : "Generate"}
+                      </button>
+                    </div>
+                    {summaryError && (
+                      <p className="mt-2 text-xs leading-relaxed text-red-700" role="alert">
+                        {summaryError}
+                      </p>
+                    )}
+                    {shownSummary ? (
+                      <div className="mt-3 space-y-2.5">
+                        <p className="text-sm leading-relaxed text-ink-soft">{shownSummary.summary}</p>
+                        {shownSummary.key_points && shownSummary.key_points.length > 0 && (
+                          <ul className="list-disc space-y-1 pl-4 text-xs leading-relaxed text-ink-soft">
+                            {shownSummary.key_points.map((point, idx) => (
+                              <li key={idx}>{point}</li>
+                            ))}
+                          </ul>
+                        )}
+                        {shownSummary.next_step && (
+                          <p className="rounded-card bg-paper/70 p-2.5 text-xs leading-relaxed text-ink-soft">
+                            <span className="font-semibold text-ink">Next step: </span>
+                            {shownSummary.next_step}
+                          </p>
+                        )}
+                        <p className="text-[11px] leading-relaxed text-muted">
+                          Generated from masked messages only. Check it before acting.
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="mt-2 text-xs leading-relaxed text-muted">
+                        Summarize this conversation from masked messages. This feature is off unless AI
+                        summaries are enabled on the deployment.
+                      </p>
+                    )}
+                  </section>
+
                   {handoffReason && (
                     <section className="rounded-card border border-amber-200 bg-amber-50/80 p-5">
                       <p className="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-amber-800">

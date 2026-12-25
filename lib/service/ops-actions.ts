@@ -3,9 +3,16 @@ import { appendEvent, getConversationById, insertMessage } from "./conversation-
 
 type Db = Pool;
 
+export type OpsActionActor = { username: string; displayName: string };
+
+function actorDetail(actor?: OpsActionActor): Record<string, unknown> {
+  if (!actor) return {};
+  return { actor: actor.username, actor_name: actor.displayName };
+}
+
 export async function takeoverConversation(
   db: Db,
-  input: { conversationId: string; now: Date; leaseMs?: number },
+  input: { conversationId: string; now: Date; leaseMs?: number; actor?: OpsActionActor },
 ): Promise<{ ok: boolean; state?: string; mode?: string; error?: string }> {
   const conv = await getConversationById(db, input.conversationId);
   if (!conv) return { ok: false, error: "not_found" };
@@ -21,7 +28,7 @@ export async function takeoverConversation(
     awb: conv.awb,
     conversationId: conv.id,
     type: "ops_takeover",
-    detail: { mode: "human" },
+    detail: { mode: "human", ...actorDetail(input.actor) },
   });
   const updated = await getConversationById(db, input.conversationId);
   return { ok: true, state: updated?.state ?? conv.state, mode: updated?.mode ?? "human" };
@@ -29,7 +36,7 @@ export async function takeoverConversation(
 
 export async function releaseConversation(
   db: Db,
-  input: { conversationId: string; now: Date },
+  input: { conversationId: string; now: Date; actor?: OpsActionActor },
 ): Promise<{ ok: boolean; state?: string; mode?: string; error?: string }> {
   const conv = await getConversationById(db, input.conversationId);
   if (!conv) return { ok: false, error: "not_found" };
@@ -43,7 +50,7 @@ export async function releaseConversation(
     awb: conv.awb,
     conversationId: conv.id,
     type: "ops_release",
-    detail: { mode: "bot" },
+    detail: { mode: "bot", ...actorDetail(input.actor) },
   });
   const updated = await getConversationById(db, input.conversationId);
   return { ok: true, state: updated?.state ?? conv.state, mode: updated?.mode ?? "bot" };
@@ -51,19 +58,31 @@ export async function releaseConversation(
 
 export async function sendDeskMessage(
   db: Db,
-  input: { conversationId: string; text: string; now: Date },
-): Promise<{ ok: boolean; error?: string; message?: { id: number; sender: string; body: string; created_at: string } }> {
+  input: {
+    conversationId: string;
+    text: string;
+    now: Date;
+    actor?: OpsActionActor;
+    clientId?: string | null;
+  },
+): Promise<{
+  ok: boolean;
+  error?: string;
+  message?: { id: number; sender: string; body: string; created_at: string };
+}> {
   const conv = await getConversationById(db, input.conversationId);
   if (!conv) return { ok: false, error: "not_found" };
   const text = input.text.trim();
   if (!text) return { ok: false, error: "invalid_request" };
   if (text.length > 2000) return { ok: false, error: "invalid_request" };
 
+  const meta: Record<string, unknown> = { source: "ops_desk", ...actorDetail(input.actor) };
   const inserted = await insertMessage(db, {
     conversationId: conv.id,
     sender: "agent",
     body: text,
-    meta: { source: "ops_desk" },
+    meta,
+    clientId: input.clientId ?? null,
   });
 
   await appendEvent(db, {
@@ -71,7 +90,7 @@ export async function sendDeskMessage(
     awb: conv.awb,
     conversationId: conv.id,
     type: "desk_message",
-    detail: { message_id: inserted.row.id },
+    detail: { message_id: inserted.row.id, ...actorDetail(input.actor) },
   });
 
   return {

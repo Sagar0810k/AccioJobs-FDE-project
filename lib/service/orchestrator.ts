@@ -103,6 +103,7 @@ export type HandleInboundResult = {
 type ShipmentContext = {
   city: string | null;
   payment_mode: string | null;
+  cod_amount: number | null;
   reason_code: string | null;
   phone_hash: string | null;
 };
@@ -132,7 +133,7 @@ function toAgentState(conv: ConversationRow): AgentState {
 async function loadShipmentContext(db: Pick<Pool, "query">, conv: ConversationRow): Promise<ShipmentContext | null> {
   if (!conv.tenant_id || !conv.awb) return null;
   const res = await db.query<ShipmentContext>(
-    `select city, payment_mode, reason_code, phone_hash from shipments where tenant_id = $1 and awb = $2 limit 1`,
+    `select city, payment_mode, cod_amount, reason_code, phone_hash from shipments where tenant_id = $1 and awb = $2 limit 1`,
     [conv.tenant_id, conv.awb],
   );
   return res.rows[0] ?? null;
@@ -228,6 +229,7 @@ async function planAndInsertAction(
   tx: PoolClient,
   conv: ConversationRow,
   action: AgentAction,
+  opts?: { postDoneReschedule?: boolean },
 ): Promise<ActionInsertResult> {
   if (!conv.tenant_id || !conv.ndr_id || !conv.awb) {
     // Cannot safely write to TMS without ids.
@@ -237,7 +239,7 @@ async function planAndInsertAction(
   // Minimal city context for address updates (no PII). Empty string is not acceptable.
   const shipment = await loadShipmentContext(tx, conv);
   const city = shipment?.city ?? null;
-  const intent = agentActionToTmsIntent(action, { awb: conv.awb, city });
+  const intent = agentActionToTmsIntent(action, { awb: conv.awb, city }, opts);
   if (!intent) return { kind: "none" };
 
   // Block address write when required city is missing (fail closed, no bad TMS write).
@@ -344,6 +346,8 @@ export async function handleInboundMessage(input: HandleInboundInput): Promise<H
       reasonCode,
       mode: leased.mode === "human" ? "human" : "bot",
       pincodeCheck: input.pincodeCheck ?? null,
+      paymentMode: shipment?.payment_mode ?? null,
+      codAmount: shipment?.cod_amount ?? null,
     });
 
     // Pincode check control: resolve server-side when possible, else return structured "required".
@@ -375,6 +379,8 @@ export async function handleInboundMessage(input: HandleInboundInput): Promise<H
             reasonCode,
             mode: leased.mode === "human" ? "human" : "bot",
             pincodeCheck: resolved,
+            paymentMode: shipment?.payment_mode ?? null,
+            codAmount: shipment?.cod_amount ?? null,
           });
           // Defensive: never loop; if still unresolved, fall through to "required" handling below.
           if (engineOut.control?.type === "check_pincode") {
@@ -457,6 +463,8 @@ export async function handleInboundMessage(input: HandleInboundInput): Promise<H
             reasonCode,
             mode: leased.mode === "human" ? "human" : "bot",
             pincodeCheck: input.pincodeCheck ?? null,
+            paymentMode: shipment?.payment_mode ?? null,
+            codAmount: shipment?.cod_amount ?? null,
             llm: {
               intent: llmRes.value.intent,
               confidence: llmRes.value.confidence,
@@ -524,14 +532,15 @@ export async function handleInboundMessage(input: HandleInboundInput): Promise<H
 
       let outboxPlan: ActionInsertResult = { kind: "none" };
       if (action) {
-        outboxPlan = await planAndInsertAction(tx, leased, action);
+        const postDoneReschedule = engineOut.state.context.rescheduleOfDone === true;
+        outboxPlan = await planAndInsertAction(tx, leased, action, { postDoneReschedule });
         if (outboxPlan.kind === "conflicting_outcome") {
           await appendEvent(tx, {
             tenantId: leased.tenant_id,
             awb: leased.awb,
             conversationId: leased.id,
             type: "outbox_conflict",
-            detail: { kind: "outcome" },
+            detail: { kind: postDoneReschedule ? "reattempt_change" : "outcome" },
           });
         } else if (outboxPlan.kind === "inserted" || outboxPlan.kind === "duplicate") {
           await appendEvent(tx, {

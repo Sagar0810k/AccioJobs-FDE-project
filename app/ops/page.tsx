@@ -5,6 +5,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { OpsHeader } from "@/components/ops-header";
 import { OpsLoginCard } from "@/components/ops-login";
 import {
+  clearStoredOpsAuth,
+  getStoredOpsAuth,
+  loginOps,
+  logoutOps,
+  opsAuthHeaders,
+  type OpsStoredAuth,
+} from "@/lib/ui/ops-auth-client";
+import { formatWaitingDuration, getWaitingAlert } from "@/lib/ops/waiting-alerts";
+import {
   formatAge,
   formatFullDate,
   formatLanguage,
@@ -48,21 +57,6 @@ type MetricsResponse = {
 const TABS = ["Needs human", "Waiting", "Rescued", "RTO", "All"] as const;
 type Tab = (typeof TABS)[number];
 
-function getStoredPassword() {
-  if (typeof window === "undefined") return "";
-  return window.sessionStorage.getItem("ops_password") || "";
-}
-
-function storePassword(v: string) {
-  if (typeof window === "undefined") return;
-  window.sessionStorage.setItem("ops_password", v);
-}
-
-function clearStoredPassword() {
-  if (typeof window === "undefined") return;
-  window.sessionStorage.removeItem("ops_password");
-}
-
 function tabMatch(tab: Tab, label: QueueStatus) {
   if (tab === "All") return true;
   return label === tab;
@@ -86,10 +80,20 @@ function asMetricNumber(value: unknown): number {
   return 0;
 }
 
+function formatMinutes(minutes: number): string {
+  const total = Math.max(0, Math.round(minutes));
+  if (total < 60) return `${total}m`;
+  const hours = Math.floor(total / 60);
+  const mins = total % 60;
+  return mins ? `${hours}h ${mins}m` : `${hours}h`;
+}
+
 export default function OpsPage() {
+  const [usernameInput, setUsernameInput] = useState("");
   const [passwordInput, setPasswordInput] = useState("");
-  const [password, setPasswordState] = useState("");
-  const [authed, setAuthed] = useState(false);
+  const [auth, setAuth] = useState<OpsStoredAuth | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
+  const authed = auth !== null;
   const [items, setItems] = useState<ConversationItem[]>([]);
   const [metrics, setMetrics] = useState<Record<string, unknown> | null>(null);
   const [loading, setLoading] = useState(false);
@@ -102,15 +106,11 @@ export default function OpsPage() {
   const loadingRef = useRef(false);
 
   useEffect(() => {
-    const stored = getStoredPassword();
-    if (stored) {
-      setPasswordState(stored);
-      setPasswordInput(stored);
-      setAuthed(true);
-    }
+    const stored = getStoredOpsAuth();
+    if (stored) setAuth(stored);
   }, []);
 
-  const loadAll = useCallback(async (pw: string, options?: { silent?: boolean }) => {
+  const loadAll = useCallback(async (authArg: OpsStoredAuth, options?: { silent?: boolean }) => {
     const silent = Boolean(options?.silent);
     if (silent && loadingRef.current) return;
     loadingRef.current = true;
@@ -119,19 +119,18 @@ export default function OpsPage() {
       setMetricsLoading(true);
     }
     try {
-      const headers = { "x-ops-password": pw };
+      const headers = opsAuthHeaders(authArg);
       const [convRes, metricsRes] = await Promise.all([
         fetch("/api/ops/conversations", { headers, cache: "no-store" }),
         fetch("/api/ops/metrics", { headers, cache: "no-store" }),
       ]);
 
       if (convRes.status === 401 || convRes.status === 403) {
-        clearStoredPassword();
-        setAuthed(false);
-        setPasswordState("");
+        clearStoredOpsAuth();
+        setAuth(null);
         setItems([]);
         setMetrics(null);
-        setError("Wrong password or access denied. Enter the ops password to continue.");
+        setError("Session expired or access denied. Sign in again to continue.");
         return;
       }
 
@@ -172,20 +171,20 @@ export default function OpsPage() {
   }, []);
 
   useEffect(() => {
-    if (authed && password) {
-      void loadAll(password);
+    if (auth) {
+      void loadAll(auth);
     }
-  }, [authed, password, loadAll]);
+  }, [auth, loadAll]);
 
   useEffect(() => {
-    if (!authed || !password) return;
+    if (!auth) return;
     const interval = window.setInterval(() => {
       if (document.visibilityState === "visible") {
-        void loadAll(password, { silent: true });
+        void loadAll(auth, { silent: true });
       }
     }, 30_000);
     return () => window.clearInterval(interval);
-  }, [authed, password, loadAll]);
+  }, [auth, loadAll]);
 
   const counts = useMemo(() => {
     const c: Record<Tab, number> = { "Needs human": 0, Waiting: 0, Rescued: 0, RTO: 0, All: items.length };
@@ -230,6 +229,20 @@ export default function OpsPage() {
       });
   }, [items, tab, query]);
 
+  const waitingAlerts = useMemo(() => {
+    const now = lastUpdated ?? new Date();
+    const map = new Map<string, NonNullable<ReturnType<typeof getWaitingAlert>>>();
+    for (const item of filtered) {
+      const alert = getWaitingAlert(item, now);
+      if (alert) map.set(item.id, alert);
+    }
+    return map;
+  }, [filtered, lastUpdated]);
+  const urgentAlertCount = useMemo(
+    () => Array.from(waitingAlerts.values()).filter((a) => a.level === "urgent").length,
+    [waitingAlerts],
+  );
+
   const metricCards = useMemo(() => {
     if (!metrics) return [];
     const n = (key: string) => asMetricNumber(metrics[key]);
@@ -238,10 +251,28 @@ export default function OpsPage() {
     const tokensTotal = n("token_total_sum") || tokensIn + tokensOut;
     const cost = n("llm_cost_usd_sum");
     const pending = n("pending_handoff");
+    const rescueRate = n("rescue_rate");
+    const avgResRaw = metrics.avg_resolution_minutes;
+    const avgRes =
+      typeof avgResRaw === "number" && Number.isFinite(avgResRaw) ? avgResRaw : null;
     return [
       { key: "contacted", label: "Contacted", value: n("contacted").toLocaleString(), hint: "NDRs reached", tone: "plain" },
       { key: "resolved", label: "Resolved", value: n("resolved").toLocaleString(), hint: "Closed outcomes", tone: "plain" },
       { key: "rescued", label: "Rescued", value: n("rescued").toLocaleString(), hint: "TMS write confirmed", tone: "good" },
+      {
+        key: "rescue_rate",
+        label: "Rescue rate",
+        value: `${Math.round(rescueRate * 100)}%`,
+        hint: "Rescued / contacted",
+        tone: rescueRate > 0 ? "good" : "plain",
+      },
+      {
+        key: "avg_resolution",
+        label: "Avg resolution",
+        value: avgRes === null ? "—" : formatMinutes(avgRes),
+        hint: "Contacted to resolved",
+        tone: "plain",
+      },
       {
         key: "pending_handoff",
         label: "Needs desk",
@@ -266,21 +297,65 @@ export default function OpsPage() {
     ];
   }, [metrics]);
 
-  function onLogin(e: React.FormEvent) {
+  const analytics = useMemo(() => {
+    if (!metrics) return null;
+    const dailyRaw = Array.isArray(metrics.daily) ? metrics.daily : [];
+    const daily = dailyRaw
+      .map((d) => {
+        const r = (d && typeof d === "object" ? d : {}) as Record<string, unknown>;
+        return {
+          date: typeof r.date === "string" ? r.date : "",
+          contacted: asMetricNumber(r.contacted),
+          resolved: asMetricNumber(r.resolved),
+          rescued: asMetricNumber(r.rescued),
+        };
+      })
+      .filter((d) => d.date.length > 0);
+    const outcomesRaw =
+      metrics.outcomes && typeof metrics.outcomes === "object"
+        ? (metrics.outcomes as Record<string, unknown>)
+        : null;
+    const outcomes = outcomesRaw
+      ? [
+          { key: "done", label: "Done", value: asMetricNumber(outcomesRaw.done), tone: "bg-emerald-500" },
+          { key: "handoff", label: "Handoff", value: asMetricNumber(outcomesRaw.handoff), tone: "bg-red-400" },
+          { key: "closed", label: "Closed", value: asMetricNumber(outcomesRaw.closed), tone: "bg-slate-400" },
+          { key: "opted_out", label: "Opted out", value: asMetricNumber(outcomesRaw.opted_out), tone: "bg-sky-400" },
+          { key: "other", label: "Other", value: asMetricNumber(outcomesRaw.other), tone: "bg-amber-400" },
+        ]
+      : [];
+    if (daily.length === 0 && outcomes.length === 0) return null;
+    const maxDaily = Math.max(
+      1,
+      ...daily.map((d) => Math.max(d.contacted, d.resolved, d.rescued)),
+    );
+    return { daily, outcomes, maxDaily };
+  }, [metrics]);
+
+  async function onLogin(e: React.FormEvent) {
     e.preventDefault();
-    const p = passwordInput.trim();
-    if (!p) return;
+    const p = passwordInput;
+    if (!p || signingIn) return;
     setError(null);
-    storePassword(p);
-    setPasswordState(p);
-    setAuthed(true);
+    setSigningIn(true);
+    try {
+      const result = await loginOps({ username: usernameInput, password: p });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      const stored = getStoredOpsAuth();
+      setAuth(stored ?? { kind: "password", password: p });
+      setPasswordInput("");
+    } finally {
+      setSigningIn(false);
+    }
   }
 
-  function onSignOut() {
-    clearStoredPassword();
-    setPasswordState("");
+  async function onSignOut() {
+    await logoutOps(auth);
+    setAuth(null);
     setPasswordInput("");
-    setAuthed(false);
     setItems([]);
     setMetrics(null);
     setError(null);
@@ -300,8 +375,8 @@ export default function OpsPage() {
   return (
     <div className="min-h-screen bg-paper">
       <OpsHeader
-        onRefresh={authed ? () => void loadAll(password) : undefined}
-        onSignOut={authed ? onSignOut : undefined}
+        onRefresh={auth ? () => void loadAll(auth) : undefined}
+        onSignOut={auth ? onSignOut : undefined}
         busy={loading}
       />
 
@@ -314,12 +389,15 @@ export default function OpsPage() {
           <div className="relative mx-auto max-w-6xl px-4 sm:px-6">
             <OpsLoginCard
               title="Ops console"
-              description="Review conversations that need a human, see why they paused, and take over safely. Enter the shared ops password to open the queue."
+              description="Review conversations that need a human, see why they paused, and take over safely. Sign in with your agent username, or use the shared ops password."
+              usernameInput={usernameInput}
+              onUsernameChange={setUsernameInput}
               passwordInput={passwordInput}
               onPasswordChange={setPasswordInput}
               onSubmit={onLogin}
               error={error}
               submitLabel="Open console"
+              busy={signingIn}
             />
           </div>
         </main>
@@ -347,8 +425,8 @@ export default function OpsPage() {
 
           <section className="mt-6" aria-label="Rescue metrics">
             {metricsLoading && (
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-                {Array.from({ length: 6 }).map((_, i) => (
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
+                {Array.from({ length: 8 }).map((_, i) => (
                   <div key={i} className="rounded-card border border-line bg-surface p-4">
                     <div className="h-3 w-16 animate-pulse rounded bg-slate-200" />
                     <div className="mt-3 h-8 w-12 animate-pulse rounded bg-slate-200" />
@@ -363,15 +441,15 @@ export default function OpsPage() {
               </div>
             )}
             {!metricsLoading && !metricsError && metricCards.length > 0 && (
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
                 {metricCards.map((m) => (
                   <div
                     key={m.key}
                     className={`rounded-card border p-4 ${
                       m.tone === "good"
-                        ? "border-emerald-200 bg-emerald-50/60"
+                        ? "border-emerald-200 bg-emerald-50/60 dark:border-emerald-800 dark:bg-emerald-950/40"
                         : m.tone === "warn"
-                          ? "border-red-200 bg-red-50/60"
+                          ? "border-red-200 bg-red-50/60 dark:border-red-800 dark:bg-red-950/40"
                           : "border-line bg-surface"
                     }`}
                   >
@@ -389,52 +467,72 @@ export default function OpsPage() {
                 No metrics available yet.
               </div>
             )}
+            {!metricsLoading && !metricsError && analytics && (
+              <div className="mt-3 grid gap-3 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
+                {analytics.daily.length > 0 && (
+                  <div className="rounded-card border border-line bg-surface p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h2 className="text-sm font-semibold text-ink">Last 7 days</h2>
+                      <div className="flex items-center gap-3 text-[11px] text-muted">
+                        <span className="inline-flex items-center gap-1">
+                          <span className="h-2 w-2 rounded-sm bg-accent/70" aria-hidden="true" /> Contacted
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <span className="h-2 w-2 rounded-sm bg-emerald-500" aria-hidden="true" /> Resolved
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <span className="h-2 w-2 rounded-sm bg-amber-400" aria-hidden="true" /> Rescued
+                        </span>
+                      </div>
+                    </div>
+                    <div className="mt-4 flex items-end gap-2" role="img" aria-label="Daily contacted and resolved counts for the last 7 days">
+                      {analytics.daily.map((d) => (
+                        <div key={d.date} className="flex min-w-0 flex-1 flex-col items-center gap-1.5">
+                          <div className="flex h-16 items-end gap-0.5">
+                            <div
+                              className="w-1.5 rounded-t bg-accent/70 sm:w-2"
+                              style={{ height: `${Math.max(3, (d.contacted / analytics.maxDaily) * 64)}px` }}
+                              title={`${d.date}: ${d.contacted} contacted`}
+                            />
+                            <div
+                              className="w-1.5 rounded-t bg-emerald-500 sm:w-2"
+                              style={{ height: `${Math.max(3, (d.resolved / analytics.maxDaily) * 64)}px` }}
+                              title={`${d.date}: ${d.resolved} resolved`}
+                            />
+                            <div
+                              className="w-1.5 rounded-t bg-amber-400 sm:w-2"
+                              style={{ height: `${Math.max(3, (d.rescued / analytics.maxDaily) * 64)}px` }}
+                              title={`${d.date}: ${d.rescued} rescued`}
+                            />
+                          </div>
+                          <span className="truncate text-[10px] text-muted">{d.date.slice(5)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {analytics.outcomes.length > 0 && (
+                  <div className="rounded-card border border-line bg-surface p-4">
+                    <h2 className="text-sm font-semibold text-ink">Outcomes</h2>
+                    <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+                      {analytics.outcomes.map((o) => (
+                        <div key={o.key} className="flex items-center justify-between gap-2">
+                          <dt className="inline-flex items-center gap-1.5 text-xs text-muted">
+                            <span className={`h-2 w-2 rounded-sm ${o.tone}`} aria-hidden="true" />
+                            {o.label}
+                          </dt>
+                          <dd className="font-semibold text-ink">{o.value.toLocaleString()}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+                )}
+              </div>
+            )}
           </section>
 
           <section className="mt-6 overflow-hidden rounded-card border border-line bg-surface shadow-card">
             <div className="border-b border-line p-4 sm:p-5">
-              <div className="grid grid-cols-2 gap-2 mb-4">
-                <button
-                  type="button"
-                  className="rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent/20"
-                  onClick={() => setTab("All")}
-                  aria-label="Show all conversations"
-                >
-                  All
-                </button>
-                <button
-                  type="button"
-                  className="rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent/20"
-                  onClick={() => setTab("Needs human")}
-                  aria-label="Show conversations needing human review"
-                >
-                  Needs human
-                </button>
-                <button
-                  type="button"
-                  className="rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent/20"
-                  onClick={() => setTab("Waiting")}
-                  aria-label="Show waiting conversations"
-                >
-                  Waiting
-                </button>
-                <button
-                  type="button"
-                  className="rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent/20"
-                  onClick={() => setTab("Rescued")}
-                  aria-label="Show rescued conversations"
-                >
-                  Rescued
-                </button>
-                <button
-                  type="button"
-                  className="rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent/20"
-                  onClick={() => setTab("RTO")}
-                  aria-label="Show RTO conversations"
-                >
-                  RTO
-                </button>
-              </div>
               <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
                 <div
                   className="flex gap-1 overflow-x-auto rounded-xl bg-paper p-1"
@@ -491,6 +589,27 @@ export default function OpsPage() {
               </div>
             </div>
 
+            {!loading && !error && waitingAlerts.size > 0 && (
+              <div
+                className={`border-b px-4 py-3 text-sm sm:px-5 ${
+                  urgentAlertCount > 0
+                    ? "border-red-200 bg-red-50 text-red-900"
+                    : "border-amber-200 bg-amber-50 text-amber-900"
+                }`}
+                role="status"
+              >
+                <p className="font-semibold">
+                  {waitingAlerts.size} {waitingAlerts.size === 1 ? "case is" : "cases are"} waiting for a
+                  human
+                  {urgentAlertCount > 0 ? ` (${urgentAlertCount} urgent)` : ""}.
+                </p>
+                <p className="mt-0.5 text-xs opacity-80">
+                  Alerts start after 30 minutes and become urgent after 2 hours. Oldest waiting cases are
+                  at the top in Needs human.
+                </p>
+              </div>
+            )}
+
             {loading && (
               <div className="space-y-3 p-5" aria-label="Loading conversations">
                 {Array.from({ length: 4 }).map((_, i) => (
@@ -511,7 +630,9 @@ export default function OpsPage() {
                   <p className="mt-1">{error}</p>
                   <button
                     type="button"
-                    onClick={() => void loadAll(password)}
+                    onClick={() => {
+                      if (auth) void loadAll(auth);
+                    }}
                     className="mt-3 inline-flex min-h-11 items-center rounded-card bg-accent px-4 py-2 font-medium text-white transition-colors hover:bg-accent-dark"
                   >
                     Try again
@@ -573,6 +694,7 @@ export default function OpsPage() {
                         const label = queueStatusLabel(item);
                         const activity = itemActivityIso(item);
                         const why = whyFor(item);
+                        const alert = waitingAlerts.get(item.id);
                         return (
                           <tr key={item.id} className="align-top transition-colors hover:bg-paper/50">
                             <td className="px-5 py-4">
@@ -598,6 +720,20 @@ export default function OpsPage() {
                                 <span className={`h-1.5 w-1.5 rounded-full ${queueStatusDot(label)}`} aria-hidden="true" />
                                 {label}
                               </span>
+                              {alert && (
+                                <p className="mt-1.5">
+                                  <span
+                                    className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                                      alert.level === "urgent"
+                                        ? "border-red-300 bg-red-100 text-red-900"
+                                        : "border-amber-300 bg-amber-100 text-amber-900"
+                                    }`}
+                                  >
+                                    {alert.level === "urgent" ? "Urgent" : "Waiting"} ·{" "}
+                                    {formatWaitingDuration(alert.waitingMs)}
+                                  </span>
+                                </p>
+                              )}
                             </td>
                             <td className="max-w-xs px-4 py-4 text-ink-soft">
                               <p className="line-clamp-2 break-words text-sm" title={why}>
@@ -628,6 +764,7 @@ export default function OpsPage() {
                     const label = queueStatusLabel(item);
                     const activity = itemActivityIso(item);
                     const why = whyFor(item);
+                    const alert = waitingAlerts.get(item.id);
                     return (
                       <li key={item.id} className="p-4">
                         <div className="flex items-start justify-between gap-3">
@@ -641,12 +778,26 @@ export default function OpsPage() {
                               <span>{humanizeCode(item.reason_code) || "No reason code"}</span>
                             </p>
                           </div>
-                          <span
-                            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${queueStatusTone(label)}`}
-                          >
-                            <span className={`h-1.5 w-1.5 rounded-full ${queueStatusDot(label)}`} aria-hidden="true" />
-                            {label}
-                          </span>
+                          <div className="flex shrink-0 flex-col items-end gap-1.5">
+                            <span
+                              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${queueStatusTone(label)}`}
+                            >
+                              <span className={`h-1.5 w-1.5 rounded-full ${queueStatusDot(label)}`} aria-hidden="true" />
+                              {label}
+                            </span>
+                            {alert && (
+                              <span
+                                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                                  alert.level === "urgent"
+                                    ? "border-red-300 bg-red-100 text-red-900"
+                                    : "border-amber-300 bg-amber-100 text-amber-900"
+                                }`}
+                              >
+                                {alert.level === "urgent" ? "Urgent" : "Waiting"} ·{" "}
+                                {formatWaitingDuration(alert.waitingMs)}
+                              </span>
+                            )}
+                          </div>
                         </div>
                         <p className="mt-3 line-clamp-2 text-sm text-ink-soft">{why}</p>
                         <div className="mt-3 flex items-center justify-between gap-3">

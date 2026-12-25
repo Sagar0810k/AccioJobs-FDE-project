@@ -3,6 +3,18 @@
 const getEnv = vi.fn();
 vi.mock("@/lib/env", () => ({ getEnv: () => getEnv() }));
 
+const getPool = vi.fn();
+vi.mock("@/lib/db", () => ({ getPool: () => getPool() }));
+
+const checkRateLimitSharedSafe = vi.fn();
+vi.mock("@/lib/security-rate-limit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/security-rate-limit")>();
+  return {
+    ...actual,
+    checkRateLimitSharedSafe: (...args: unknown[]) => checkRateLimitSharedSafe(...args),
+  };
+});
+
 const handleEvalConversationMessage = vi.fn();
 vi.mock("@/lib/service/eval", () => ({
   handleEvalConversationMessage: (...args: unknown[]) => handleEvalConversationMessage(...args),
@@ -13,7 +25,11 @@ import { POST } from "./route";
 describe("POST /api/eval/conversations/[id]/messages", () => {
   beforeEach(() => {
     getEnv.mockReset();
+    getPool.mockReset();
+    checkRateLimitSharedSafe.mockReset();
     handleEvalConversationMessage.mockReset();
+    getPool.mockReturnValue({ query: vi.fn() } as unknown);
+    checkRateLimitSharedSafe.mockResolvedValue({ ok: true, remaining: 59, retryAfterMs: 0 });
   });
 
   it("returns 404 when eval hooks are disabled", async () => {

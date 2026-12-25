@@ -1,19 +1,15 @@
 import { NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
-import { isOpsAuthorized, opsUnauthorizedResponse } from "@/lib/ops-auth";
+import { opsUnauthorizedResponse } from "@/lib/ops-auth";
+import { authorizeOpsRequest } from "@/lib/ops-auth-db";
 import { sendDeskMessage } from "@/lib/service/ops-actions";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(
   request: Request,
-  context: { params: { id: string } },
+  context: { params: { id: string } | Promise<{ id: string }> },
 ) {
-  if (!isOpsAuthorized(request)) return opsUnauthorizedResponse();
-
-  const id = context.params?.id?.trim();
-  if (!id) return NextResponse.json({ ok: false, error: "not_found" }, { status: 404 });
-
   let body: unknown;
   try {
     body = await request.json();
@@ -23,12 +19,33 @@ export async function POST(
 
   const rec = body && typeof body === "object" ? (body as Record<string, unknown>) : null;
   const text = typeof rec?.text === "string" ? rec.text : "";
+  const clientId =
+    typeof rec?.client_id === "string" && rec.client_id.trim() && rec.client_id.trim().length <= 128
+      ? rec.client_id.trim()
+      : null;
   if (!text.trim()) {
+    return NextResponse.json({ ok: false, error: "invalid_request" }, { status: 400 });
+  }
+  if (text.length > 2000) {
     return NextResponse.json({ ok: false, error: "invalid_request" }, { status: 400 });
   }
 
   try {
-    const result = await sendDeskMessage(getPool(), { conversationId: id, text, now: new Date() });
+    const db = getPool();
+    const auth = await authorizeOpsRequest(db, request, new Date());
+    if (!auth.ok) return opsUnauthorizedResponse();
+
+    const params = await Promise.resolve(context.params);
+    const id = typeof params?.id === "string" ? params.id.trim() : "";
+    if (!id) return NextResponse.json({ ok: false, error: "not_found" }, { status: 404 });
+
+    const result = await sendDeskMessage(db, {
+      conversationId: id,
+      text,
+      now: new Date(),
+      clientId,
+      actor: { username: auth.actor.username, displayName: auth.actor.displayName },
+    });
     if (!result.ok && result.error === "not_found") {
       return NextResponse.json({ ok: false, error: "not_found" }, { status: 404 });
     }

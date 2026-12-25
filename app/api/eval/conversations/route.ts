@@ -1,6 +1,7 @@
 ﻿import { NextResponse } from "next/server";
+import { getPool } from "@/lib/db";
 import { getEnv } from "@/lib/env";
-import { checkRateLimit } from "@/lib/security-rate-limit";
+import { checkRateLimitSharedSafe, hashRateLimitKey } from "@/lib/security-rate-limit";
 import { startOrGetConversationForNdr } from "@/lib/service/eval";
 
 export const dynamic = "force-dynamic";
@@ -19,9 +20,29 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "not_found" }, { status: 404 });
   }
 
-  const rl = checkRateLimit({ key: `eval:start:${clientIp(request)}`, limit: 30, windowMs: 60_000 });
+  let db;
+  try {
+    db = getPool();
+  } catch {
+    return NextResponse.json({ ok: false, error: "rate_limit_unavailable" }, { status: 503 });
+  }
+  const rl = await checkRateLimitSharedSafe(db, {
+    key: hashRateLimitKey(["eval:start", clientIp(request)]),
+    limit: 30,
+    windowMs: 60_000,
+    now: new Date(),
+  });
   if (!rl.ok) {
-    return NextResponse.json({ ok: false, error: "rate_limited" }, { status: 429 });
+    if (rl.unavailable) {
+      return NextResponse.json({ ok: false, error: "rate_limit_unavailable" }, { status: 503 });
+    }
+    return NextResponse.json(
+      { ok: false, error: "rate_limited" },
+      {
+        status: 429,
+        headers: { "retry-after": String(Math.max(1, Math.ceil(rl.retryAfterMs / 1000))) },
+      },
+    );
   }
 
   let body: unknown;

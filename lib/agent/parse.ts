@@ -71,20 +71,49 @@ export function detectPrepaidIntent(text: string): boolean {
 
 export function detectRescheduleIntent(text: string): boolean {
   const t = norm(text);
-  return hasAny(t, [/\b(reschedule|re[-\s]?attempt|deliver\s+again|come\s+again|send\s+again|kal\s+aana|aana)\b/i]);
+  return hasAny(t, [
+    /\b(reschedule|re[-\s]?attempt|deliver\s+again|come\s+again|send\s+again|kal\s+aana|aana)\b/i,
+    /रीशेड्यूल|दोबारा\s*(डिलीवरी|भेज|आना|आएं)|फिर\s*से\s*(डिलीवरी|भेज)/,
+    /மறுதிட்டமிட|மீண்டும்\s*(திட்டமிட|டெலிவரி|அனுப்ப)/,
+  ]);
 }
 
 export function detectReturnIntent(text: string): boolean {
   const t = norm(text);
-  return hasAny(t, [/\b(return|rto|cancel|send\s+back|take\s+back|dont\s+want|don't\s+want|do\s+not\s+want)\b/i]);
+  return hasAny(t, [
+    /\b(return|rto|cancel|send\s+back|take\s+back|dont\s+want|don't\s+want|do\s+not\s+want)\b/i,
+    /वापस\s*(भेज|कर|ले|दे|चाहिए)/,
+    /திருப்பி\s*(அனுப்ப|தர|கொடு)/,
+  ]);
 }
 
 export function detectKeepIntent(text: string): boolean {
   const t = norm(text);
-  return hasAny(t, [/\b(keep|still\s+want|want\s+it|deliver\s+it|continue|proceed)\b/i]);
+  return hasAny(t, [
+    /\b(keep|still\s+want|want\s+it|deliver\s+it|continue|proceed)\b/i,
+    /रखें|रखना|रखो/,
+    /வைத்திரு|வைத்திருங்கள்/,
+  ]);
 }
 
-const DATE_TOKEN_RE = /\b(today|tomorrow|kal|parso|aaj|day\s+after\s+tomorrow)\b|(?:कल|परसों|आज|நாளை|நாளைக்கு|இன்று)/i;
+/**
+ * Detects a question about how much the customer has to pay (COD amount / prepaid).
+ * Must not match plain statements like "yes, I will pay cash" or "I will pay online".
+ */
+export function detectPaymentQuestion(text: string): boolean {
+  const t = norm(text);
+  return hasAny(t, [
+    /\bhow\s+much\b.*\b(pay|payment|cod|cash|amount|charges?|money|dena|dena\s+hai)\b/i,
+    /\bwhat(?:'s|\s+is)?\s+(the\s+)?(cod|cash|payable|payment|amount|charges?|price|total)\b/i,
+    /\b(is\s+there\s+)?(any\s+)?(cod|cash\s+on\s+delivery|payment)\s+(amount|charges?|due|to\s+pay)\b/i,
+    /\b(do\s+i\s+(have\s+to\s+|need\s+to\s+)?pay|need\s+to\s+pay\s+(anything|how\s+much)|have\s+to\s+pay\s+anything)\b/i,
+    /\b(kitna|kitne)\s+(pay|paisa|paise|dena|denge|amount|bill|paisa\s+dena)\b/i,
+    /कितना\s*(पैसा|पैसे|भुगतान|देना|देना\s+है)|कितने\s+पैसे|कैश\s+कितना|भुगतान\s+कितना/,
+    /எவ்வளவு\s*(பணம்|கட்ட|செலுத்த|காசு)|எத்தனை\s*பணம்|கட்டணம்\s*எவ்வளவு/,
+  ]);
+}
+
+const DATE_TOKEN_RE = /\b(today|tomorrow|kal|parso|aaj|day\s+after\s+tomorrow|sunday|sun|monday|mon|tuesday|tue|tues|wednesday|wed|thursday|thu|thur|thurs|friday|fri|saturday|sat)\b|(?:कल|परसों|आज|रविवार|सोमवार|मंगलवार|बुधवार|गुरुवार|शुक्रवार|शनिवार|நாளை|நாளைக்கு|இன்று|ஞாயிறு|திங்கள்|செவ்வாய்|புதன்|வியாழன்|வெள்ளி|சனி)/i;
 const SLOT_TOKEN_RE = /\b(morning|afternoon|evening|subah|dopahar|shaam|sham)\b|(?:सुबह|दोपहर|शाम|காலை|மதியம்|மாலை)/i;
 const NEGATION_TOKEN_RE = /\b(not|no|nahi|nah|never|dont|don't|do\s+not|mat|nakko|nako)\b|(?:नहीं|இல்லை|வேண்டாம்)/i;
 
@@ -130,7 +159,7 @@ export function hasActionableContent(text: string): boolean {
   if (detectPrepaidIntent(text) || detectRescheduleIntent(text) || detectReturnIntent(text) || detectKeepIntent(text)) return true;
   if (detectOptOut(text)) return true;
   // date-like / address-like / pincode-like hints
-  if (/\b(today|tomorrow|kal|parso|aaj|day\s+after)\b/i.test(t)) return true;
+  if (DATE_TOKEN_RE.test(t)) return true;
   if (/\b\d{6}\b/.test(t)) return true;
   if (/\b(address|ghar|pata|landmark|near|flat|house|pincode)\b/i.test(t)) return true;
   if (/\b(morning|afternoon|evening|subah|dopahar|shaam|sham)\b/i.test(t)) return true;

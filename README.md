@@ -32,7 +32,12 @@
 | Fail-closed safety | Missing/invalid encryption key, masking failure, invalid model output, or missing schema validation fails safely (no model call / no write). |
 | STOP | Local opt-out is immediate and durable; TMS opt-out write is still retried from the outbox. |
 | Pincode check | Address updates validate serviceability before writing; a bad pincode asks again, then hands off. |
-| Ops console | Needs-human queue first, state/reason/language, messages + events timeline, takeover/release, cost/token metrics. |
+| Ops console | Needs-human queue first (search + waiting-time alert badges/banner), state/reason/language, messages + events timeline, takeover/release, localized canned replies, env-gated AI summary card, richer analytics (rescue rate, avg resolution, 7-day counts, outcomes), token/cost metrics. |
+| Ops auth | Named agent accounts (`ops_users`/`ops_sessions`, scrypt, 12h bearer sessions) with shared `OPS_PASSWORD` fallback; DB-backed login lockout per username + hashed IP; actor recorded on desk actions. |
+| Chat UX | Incremental message polling (`after_id`), localized quick-reply chips, safe order summary, pending/failed retry, client_id dedupe. |
+| Shared rate limits | DB-backed `take_rate_limit` buckets used by chat, eval and login routes; hashed keys; fails closed with 503. |
+| AI ops summary | Env-gated (`ENABLE_AI_SUMMARY=true` + `LLM_*`): masked messages only, strict zod schema, promise guard, usage logged, stored as `ai_summary` event. |
+| WhatsApp Cloud API | Env-gated webhook (GET verify handshake, HMAC signature check, inbound text parse), phone-hash → conversation mapping, `wa:<id>` dedupe, orchestrator replies sent via Graph API. |
 
 ## Status
 
@@ -52,7 +57,7 @@
 
 | Out of scope / partial | Notes |
 |---|---|
-| Real WhatsApp/SMS delivery | Pilot uses tokenized chat links; reminder delivery is in-system/chat |
+| Real WhatsApp/SMS credentials | WhatsApp Cloud API adapter/webhook code is config-gated and tested with mocks; no production Meta creds are shipped, and SMS is not integrated. Pilot still uses tokenized chat links. |
 | Payment collection | TMS sends the prepaid link; app only records the payment-mode outcome |
 | Refunds/discounts/exact-time promises | Deliberately refused by templates |
 | Message history encryption at rest | Message bodies stay in Postgres for ops history; PII is masked from LLM/logs and outbox payloads are encrypted |
@@ -120,7 +125,7 @@ npm test
 npm run build
 ```
 
-Apply migrations with `npm run db:migrate` (advisory lock + `schema_migrations` ledger). Current migrations are `001`–`006`.
+Apply migrations with `npm run db:migrate` (advisory lock + `schema_migrations` ledger). Current migrations are `001`–`007` (`007` adds shared rate-limit buckets, ops users/sessions, and login attempt audit).
 
 ## Environment variables
 
@@ -135,7 +140,10 @@ Apply migrations with `npm run db:migrate` (advisory lock + `schema_migrations` 
 | `LLM_MODEL` | Optional | Model name; fallback stays off without full LLM config |
 | `ENABLE_EVAL_HOOKS` | Yes for eval demos | `true` exposes `/api/eval/*`; anything else returns 404 |
 | `CRON_SECRET` | Yes for tick/webhook | 32+ random bytes. Protects `/api/tick` and `/api/webhooks/tms`; also stored in Supabase Vault for `pg_cron` |
-| `OPS_PASSWORD` | Yes for ops | Ops console password; sent as `x-ops-password`, `Authorization: Bearer`, or Basic auth |
+| `OPS_PASSWORD` | Yes for ops | Shared ops console password fallback; sent as `x-ops-password`, `Authorization: Bearer`, or Basic auth. Also still used by scripts/tests |
+| `OPS_AGENT_USERS` | Optional | Named agents for `/ops` login as `username:password[:Display Name]`, comma/newline separated. Bootstrapped into `ops_users` on login (existing usernames untouched); `ops_sessions` bearer tokens last 12h |
+| `ENABLE_AI_SUMMARY` | Optional | `true` (plus `LLM_*`) enables the ops case-detail AI summary button; anything else returns 404 |
+| `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | Optional | Enable `/api/webhooks/whatsapp` (GET verify handshake + POST HMAC signature check + Graph API replies). All four are required; otherwise the webhook returns 404 |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Optional | Reserved for Supabase SSR helpers; the pilot API routes use `DATABASE_URL` |
 
 Never commit `.env.local` or paste real secrets into docs/issues. Generate `CRON_SECRET` with `openssl rand -hex 32` (or any 32+ byte random value) and keep it identical in Vercel and the local env used by the scheduler script.
@@ -144,7 +152,7 @@ Never commit `.env.local` or paste real secrets into docs/issues. Generate `CRON
 
 | What | How |
 |---|---|
-| Ops console | Open `/ops`; enter the `OPS_PASSWORD` configured for the deployment (shared privately with reviewers, not stored in the repo) |
+| Ops console | Open `/ops`; sign in with a named agent from `OPS_AGENT_USERS`, or leave username empty and enter the shared `OPS_PASSWORD` configured for the deployment (shared privately with reviewers, not stored in the repo) |
 | Demo launcher | Open `/demo` |
 | Health | Open `/api/health` |
 | Customer chat | Open a conversation's `/c/<public_token>` link |
@@ -218,19 +226,24 @@ The script idempotently installs `pg_cron`/`pg_net`, stores `CRON_SECRET` in Sup
 | `GET`/`POST /api/tick` | `CRON_SECRET` header/bearer | Bounded sync + outbox retry + reminders + keepalive |
 | `POST /api/eval/conversations` | `ENABLE_EVAL_HOOKS=true` + rate limit | Start/load conversation for sandbox AWB + TMS key |
 | `POST /api/eval/conversations/[id]/messages` | `ENABLE_EVAL_HOOKS=true` + rate limit | Run one customer turn, return this turn's replies |
-| `GET`/`POST /api/chat/[token]` | Public token + rate limit | Customer chat history / send message |
+| `GET`/`POST /api/chat/[token]` | Public token + shared rate limit | Customer chat history (`after_id` incremental + quick replies + order summary) / send message |
+| `POST /api/ops/auth/login` | Public + shared rate limit + lockout | Shared password or named agent login → bearer token (`mode: "agent"`) |
+| `POST /api/ops/auth/logout` | Bearer (best effort) | Delete current ops session |
+| `GET /api/ops/auth/me` | Ops auth | Current actor info |
 | `GET /api/ops/conversations` | Ops auth | Queue with filters/pagination |
 | `GET /api/ops/conversations/[id]` | Ops auth | Detail, messages, events, masked shipment info |
-| `POST /api/ops/conversations/[id]/messages` | Ops auth | Human desk reply (requires takeover) |
+| `POST /api/ops/conversations/[id]/messages` | Ops auth | Human desk reply (requires takeover); actor recorded |
 | `POST /api/ops/conversations/[id]/takeover` / `release` | Ops auth | Switch bot ↔ human mode |
-| `GET /api/ops/metrics` | Ops auth | Contacted, resolved, rescued, handoff, token/cost metrics |
+| `POST /api/ops/conversations/[id]/summary` | Ops auth + `ENABLE_AI_SUMMARY=true` | Masked, schema-checked LLM summary stored as an event (404 when off, 503 if LLM unavailable) |
+| `GET /api/ops/metrics` | Ops auth | Contacted, resolved, rescued, handoff, rescue rate, avg resolution, 7-day daily counts, outcomes, token/cost metrics |
+| `GET`/`POST /api/webhooks/whatsapp` | Env-gated + Meta HMAC signature | Webhook verify handshake / inbound text → phone-hash conversation mapping → orchestrator → Cloud API reply |
 
 ## Tests, evals and CI
 
 ```bash
 npm run lint
 npm run typecheck
-npm test        # 38 test files + evals/eval-harness.test.ts (DB-gated tests skip without DATABASE_URL)
+npm test        # 57 test files + evals/eval-harness.test.ts (DB-gated tests skip without DATABASE_URL)
 npm run build
 ```
 

@@ -1,6 +1,6 @@
 export type DateResolution =
   | { ok: true; date: string; dayOffset: number }
-  | { ok: false; reason: "sunday" | "out_of_range" | "unknown"; suggestions: string[] };
+  | { ok: false; reason: "sunday" | "out_of_range" | "unknown"; suggestions: string[]; allowed: string[] };
 
 const IST = "Asia/Kolkata";
 
@@ -22,10 +22,13 @@ export function istDateISO(now: Date): string {
   return `${p.year}-${p.month}-${p.day}`;
 }
 
+function weekdayIndexOfIso(isoDate: string): number {
+  // Calendar weekday of YYYY-MM-DD (0 = Sunday).
+  return new Date(`${isoDate}T00:00:00Z`).getUTCDay();
+}
+
 export function isSundayIst(isoDate: string): boolean {
-  // Evaluate at noon UTC for the given date; weekday in IST is stable for the date.
-  const d = new Date(`${isoDate}T12:00:00Z`);
-  return partsInIst(d).weekday === "Sun";
+  return weekdayIndexOfIso(isoDate) === 0;
 }
 
 export function addDaysIso(isoDate: string, days: number): string {
@@ -44,14 +47,66 @@ function detectOffset(text: string): number | null {
   return null;
 }
 
-function suggestionsFrom(nowIso: string): string[] {
+const WEEKDAY_PATTERNS: Array<{ day: number; re: RegExp }> = [
+  { day: 0, re: /\b(sunday|sun)\b/i },
+  { day: 0, re: /रविवार|ஞாயிறு|ஞாயிற்றுக்கிழமை/ },
+  { day: 1, re: /\b(monday|mon)\b/i },
+  { day: 1, re: /सोमवार|திங்கள்|திங்கட்கிழமை/ },
+  { day: 2, re: /\b(tuesday|tue|tues)\b/i },
+  { day: 2, re: /मंगलवार|செவ்வாய்|செவ்வாய்க்கிழமை/ },
+  { day: 3, re: /\b(wednesday|wed)\b/i },
+  { day: 3, re: /बुधवार|புதன்|புதன்கிழமை/ },
+  { day: 4, re: /\b(thursday|thu|thur|thurs)\b/i },
+  { day: 4, re: /गुरुवार|வியாழன்|வியாழக்கிழமை/ },
+  { day: 5, re: /\b(friday|fri)\b/i },
+  { day: 5, re: /शुक्रवार|வெள்ளி|வெள்ளிக்கிழமை/ },
+  { day: 6, re: /\b(saturday|sat)\b/i },
+  { day: 6, re: /शनिवार|சனி|சனிக்கிழமை/ },
+];
+
+/**
+ * Parses a weekday mention (English, Hindi or Tamil) into a day offset from today (IST).
+ * "next <weekday>" on the same weekday means next week (+7), not today.
+ */
+function detectWeekdayOffset(text: string, now: Date): number | null {
+  const todayIso = istDateISO(now);
+  const todayDow = weekdayIndexOfIso(todayIso);
+  for (const { day, re } of WEEKDAY_PATTERNS) {
+    const m = text.match(re);
+    if (!m) continue;
+    let delta = (day - todayDow + 7) % 7;
+    const before = text.slice(Math.max(0, (m.index ?? 0) - 16), m.index ?? 0).toLowerCase();
+    const isNext = /\b(next|coming|agle|agla)\b/.test(before) || /(अगले|அடுத்த)/.test(before);
+    if (isNext && delta === 0) delta = 7;
+    return delta;
+  }
+  return null;
+}
+
+/**
+ * Valid delivery dates in the 0-3 day window (IST), excluding Sundays and days whose
+ * slots are all already over.
+ */
+export function allowedDeliveryDates(now: Date): string[] {
+  const nowIso = istDateISO(now);
+  const out: string[] = [];
+  for (let i = 0; i <= 3; i++) {
+    const d = addDaysIso(nowIso, i);
+    if (isSundayIst(d)) continue;
+    if (!nextValidSlotForDate(d, now)) continue;
+    out.push(d);
+  }
+  return out;
+}
+
+function suggestionsFrom(nowIso: string, now?: Date): string[] {
+  if (now) return allowedDeliveryDates(now).slice(0, 2);
   const out: string[] = [];
   for (let i = 0; i <= 3; i++) {
     const d = addDaysIso(nowIso, i);
     if (!isSundayIst(d)) out.push(d);
     if (out.length === 2) break;
   }
-  // If Sunday took a slot, fill from day 4+ only as fallback? plan says 0-3 only.
   if (out.length < 2) {
     for (let i = 0; i <= 3 && out.length < 2; i++) {
       const d = addDaysIso(nowIso, i);
@@ -63,11 +118,21 @@ function suggestionsFrom(nowIso: string): string[] {
 
 export function resolveDeliveryDate(input: { text: string; now: Date }): DateResolution {
   const nowIso = istDateISO(input.now);
-  const offset = detectOffset(input.text);
-  if (offset === null) return { ok: false, reason: "unknown", suggestions: suggestionsFrom(nowIso) };
-  if (offset < 0 || offset > 3) return { ok: false, reason: "out_of_range", suggestions: suggestionsFrom(nowIso) };
+  const allowed = allowedDeliveryDates(input.now);
+  const suggestions = allowed.length > 0 ? allowed.slice(0, 2) : suggestionsFrom(nowIso, input.now);
+  const fail = (reason: "sunday" | "out_of_range" | "unknown"): DateResolution => ({
+    ok: false,
+    reason,
+    suggestions,
+    allowed,
+  });
+
+  let offset = detectOffset(input.text);
+  if (offset === null) offset = detectWeekdayOffset(input.text, input.now);
+  if (offset === null) return fail("unknown");
+  if (offset < 0 || offset > 3) return fail("out_of_range");
   const date = addDaysIso(nowIso, offset);
-  if (isSundayIst(date)) return { ok: false, reason: "sunday", suggestions: suggestionsFrom(nowIso) };
+  if (isSundayIst(date)) return fail("sunday");
   return { ok: true, date, dayOffset: offset };
 }
 
@@ -99,4 +164,28 @@ export function nextValidSlotForDate(dateIso: string, now: Date): "morning" | "a
     if (!isSlotPastForDate(dateIso, s, now)) return s;
   }
   return null;
+}
+
+export type DateFormatLanguage = "en" | "hi" | "ta" | "hinglish";
+
+function localeForLanguage(language: DateFormatLanguage): string {
+  if (language === "hi") return "hi-IN";
+  if (language === "ta") return "ta-IN";
+  return "en-IN";
+}
+
+/** Formats an IST calendar date (YYYY-MM-DD) in the customer's language. */
+export function formatDateForLanguage(isoDate: string, language: DateFormatLanguage): string {
+  const d = new Date(`${isoDate}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return isoDate;
+  return d.toLocaleDateString(localeForLanguage(language), {
+    weekday: "short",
+    day: "2-digit",
+    month: "short",
+    timeZone: "UTC",
+  });
+}
+
+export function formatAllowedDates(dates: string[], language: DateFormatLanguage): string {
+  return dates.map((d) => formatDateForLanguage(d, language)).join(", ");
 }

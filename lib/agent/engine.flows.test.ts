@@ -101,9 +101,23 @@ describe("CUSTOMER_REFUSED", () => {
 });
 
 describe("post-DONE change request", () => {
-  it("hands off on change request after DONE", () => {
+  it("re-confirms a reschedule request after DONE instead of writing immediately", () => {
     const done = base({ state: "DONE", context: { actionType: "reattempt", date: "2025-12-24", slot: "morning" } });
     const res = handleMessage({ state: done, message: "actually change it to evening", now, reasonCode: "CUSTOMER_NOT_REACHABLE" });
+    expect(res.state.state).toBe("AWAIT_CONFIRM");
+    expect(res.state.context.rescheduleOfDone).toBe(true);
+    expect(res.state.context.date).toBe("2025-12-24");
+    expect(res.state.context.slot).toBe("evening");
+    expect(res.actions).toEqual([]);
+
+    const confirmed = handleMessage({ state: res.state, message: "yes", now, reasonCode: "CUSTOMER_NOT_REACHABLE" });
+    expect(confirmed.state.state).toBe("DONE");
+    expect(confirmed.actions).toEqual([{ kind: "reattempt", date: "2025-12-24", slot: "evening" }]);
+  });
+
+  it("still hands off non-reschedule change requests after DONE", () => {
+    const done = base({ state: "DONE", context: { actionType: "reattempt", date: "2025-12-24", slot: "morning" } });
+    const res = handleMessage({ state: done, message: "also change my address", now, reasonCode: "CUSTOMER_NOT_REACHABLE" });
     expect(res.state.state).toBe("HANDOFF");
     expect(res.state.handoffReason).toBe("post_done_change");
     expect(res.actions).toEqual([{ kind: "handoff", reason: "post_done_change" }]);

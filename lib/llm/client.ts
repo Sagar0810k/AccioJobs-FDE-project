@@ -135,22 +135,24 @@ async function postJson(url: string, headers: Record<string, string>, body: unkn
   }
 }
 
-export async function classifyIntentWithLlm(input: {
-  message: unknown;
-  reasonCode?: string | null;
+export type LlmTextResult =
+  | { ok: true; text: string; usage?: LlmUsage; model: string }
+  | { ok: false; error: string; usage?: LlmUsage; model?: string };
+
+/**
+ * Sends a prompt that must return JSON text and extracts the provider's text + usage.
+ * Shared by intent classification and ops summaries; never logs the prompt or response.
+ */
+export async function callLlmJsonPrompt(input: {
+  prompt: string;
   config: LlmConfig;
+  temperature?: number;
   fetchFn?: typeof fetch;
-}): Promise<LlmClassifyResult> {
+}): Promise<LlmTextResult> {
   const cfg = input.config;
   const timeoutMs = cfg.timeoutMs ?? 8000;
   const fetchFn = input.fetchFn ?? fetch;
-
-  let prompt: string;
-  try {
-    prompt = buildLlmPrompt({ message: input.message, reasonCode: input.reasonCode });
-  } catch {
-    return { ok: false, error: "mask_failed", model: cfg.model };
-  }
+  const temperature = input.temperature ?? 0;
 
   try {
     let responseBody: unknown;
@@ -160,17 +162,17 @@ export async function classifyIntentWithLlm(input: {
         ? `${base}?key=${encodeURIComponent(cfg.apiKey)}`
         : `${base}/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
       responseBody = await postJson(url, {}, {
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0, responseMimeType: "application/json" },
+        contents: [{ role: "user", parts: [{ text: input.prompt }] }],
+        generationConfig: { temperature, responseMimeType: "application/json" },
       }, timeoutMs, fetchFn);
     } else {
       const url = cfg.baseUrl;
       responseBody = await postJson(url, { authorization: `Bearer ${cfg.apiKey}` }, {
         model: cfg.model,
-        temperature: 0,
+        temperature,
         messages: [
           { role: "system", content: "Return only JSON matching the requested schema." },
-          { role: "user", content: prompt },
+          { role: "user", content: input.prompt },
         ],
         // generic hint; ignored by providers that don't support it
         response_format: { type: "json_object" },
@@ -181,20 +183,42 @@ export async function classifyIntentWithLlm(input: {
     if (!extracted.text) {
       return { ok: false, error: "llm_empty_output", usage: extracted.usage, model: cfg.model };
     }
-    const obj = extractJsonObject(extracted.text);
-    const parsed = parseLlmIntent(obj);
-    if (!parsed.ok) {
-      return { ok: false, error: parsed.error, usage: extracted.usage, model: cfg.model };
-    }
-    // Confidence gate: low confidence behaves as not understood.
-    if (parsed.value.confidence < 0.55) {
-      return { ok: false, error: "llm_low_confidence", usage: extracted.usage, model: cfg.model };
-    }
-    return { ok: true, value: parsed.value, usage: extracted.usage, model: cfg.model };
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "llm_error";
+    return { ok: true, text: extracted.text, usage: extracted.usage, model: cfg.model };
+  } catch {
     // Do not leak provider response bodies; keep error coarse.
-    const safe = /timeout|aborted|network|fetch|llm_http_/i.test(msg) ? "llm_unavailable" : "llm_unavailable";
-    return { ok: false, error: safe, model: cfg.model };
+    return { ok: false, error: "llm_unavailable", model: cfg.model };
   }
+}
+
+export async function classifyIntentWithLlm(input: {
+  message: unknown;
+  reasonCode?: string | null;
+  config: LlmConfig;
+  fetchFn?: typeof fetch;
+}): Promise<LlmClassifyResult> {
+  let prompt: string;
+  try {
+    prompt = buildLlmPrompt({ message: input.message, reasonCode: input.reasonCode });
+  } catch {
+    return { ok: false, error: "mask_failed", model: input.config.model };
+  }
+
+  const called = await callLlmJsonPrompt({
+    prompt,
+    config: input.config,
+    temperature: 0,
+    fetchFn: input.fetchFn,
+  });
+  if (!called.ok) return called;
+
+  const obj = extractJsonObject(called.text);
+  const parsed = parseLlmIntent(obj);
+  if (!parsed.ok) {
+    return { ok: false, error: parsed.error, usage: called.usage, model: called.model };
+  }
+  // Confidence gate: low confidence behaves as not understood.
+  if (parsed.value.confidence < 0.55) {
+    return { ok: false, error: "llm_low_confidence", usage: called.usage, model: called.model };
+  }
+  return { ok: true, value: parsed.value, usage: called.usage, model: called.model };
 }

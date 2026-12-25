@@ -204,3 +204,30 @@ Not done / manual actions remaining:
 
 Questions:
 - None blocking. Optional follow-ups listed in `docs/handover.md`.
+
+---
+
+## [layer 12] main -> user (checklist completion)
+
+Changed:
+- Agent: payment question answer from shipment COD/prepaid context (`pay_cod_amount`, `pay_prepaid`, `payment_info_missing` handoff); weekday/specific-date parsing + allowed-date explanation for "next Monday"/Sunday/out-of-range; localized date formatting for `hi`/`ta`/`en`; post-DONE reschedule restarts reattempt flow with re-confirmation and outbox kind `reattempt_change`; localized state/reason quick replies (`lib/agent/quick-replies.ts`); Hindi/Tamil parser keywords.
+- Ops auth + rate limits: migration `007_ops_auth_rate_limits.sql` (+ Supabase mirror) with `rate_limit_buckets`, `take_rate_limit`, `ops_users`, `ops_sessions`, `ops_login_attempts`; scrypt agent passwords, 12h bearer sessions, login lockout (5/username, 20/hashed IP per 15 min), `OPS_AGENT_USERS` bootstrap, shared `OPS_PASSWORD` fallback; `/api/ops/auth/login|logout|me`; all ops routes use `authorizeOpsRequest`; desk actions record actor; shared hashed rate limiter on chat/eval/login routes with fail-closed 503; login card + both ops pages wired (`lib/ui/ops-auth-client.ts`).
+- Chat: `GET /api/chat/[token]` supports `after_id` and returns `quick_replies`, `order_summary`, `client_id`; chat UI incremental polling + merge (`lib/ui/chat-merge.ts`), chips, order summary card, pending/failed retry, 409/429/503/404 handling.
+- Ops console: localized safe canned replies (click-to-fill chips in case detail); waiting-time alerts banner + row badges (pure helper, `now` passed in; warn 30m/urgent 2h; needs-human only); richer metrics (rescue rate, handoff rate, avg resolution, outcomes, 7-day daily counts) with metric cards, 7-day bars and outcome breakdown; env-gated AI summary card + POST `/api/ops/conversations/[id]/summary` (masked messages, strict zod schema, promise guard, usage logged, `ai_summary` event, 404 when disabled, 503 when LLM unavailable).
+- WhatsApp Cloud API (env-gated): `lib/whatsapp/webhook.ts` (verify handshake, HMAC-SHA256 signature, inbound text parse), `lib/whatsapp/client.ts` (Graph API send), `lib/service/whatsapp.ts` (phone-hash candidates -> conversation, `wa:<id>` dedupe, orchestrator, replies), `GET/POST /api/webhooks/whatsapp`.
+- Platform: Next 16.5.3 + React 19 + zod 4.6.7; eslint 9 + eslint-config-next 16.5.3 flat config (`eslint.config.mjs`, `.eslintrc.json` removed, `lint` = `eslint .`); dark mode token/opacity overrides and queue layout fixes; `components/error-boundary.tsx` deleted; `.env.example`, README, `docs/codebase-knowledge.md`, AI usage log updated.
+
+Check with:
+- `npm run lint`
+- `npm run typecheck`
+- `npm test` (57 test files passed, 364 tests; 3 DB-gated suites skip without `DATABASE_URL`)
+- `npm run build` (Next 16.5.3)
+- Apply migration `007` on Supabase before relying on login sessions/shared rate limits; set `OPS_AGENT_USERS` (optional), `ENABLE_AI_SUMMARY=true` + `LLM_*` (optional), `WHATSAPP_*` (optional) in Vercel.
+
+Not done / manual actions remaining:
+- Vercel production env: keep `ENABLE_EVAL_HOOKS=false`; set `OPS_AGENT_USERS`/`ENABLE_AI_SUMMARY`/`WHATSAPP_*` only when needed and redeploy.
+- Live deployment verification of the new UI/routes not run in this session (no deploy performed here).
+- DB-gated integration suites still require `DATABASE_URL`; real WhatsApp/AI-summary calls need real credentials.
+
+Questions:
+- None blocking.

@@ -27,3 +27,4 @@ next-env.d.ts
 
 # local
 /data/_pack_*.md
+/graphify-out/

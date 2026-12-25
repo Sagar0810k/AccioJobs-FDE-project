@@ -1,32 +1,48 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { BrandMark } from "@/components/brand";
 import { DarkModeToggle } from "@/components/dark-mode-toggle";
+import { mergeServerMessages, type MergeableChatMessage } from "@/lib/ui/chat-merge";
 import {
   chatSenderLabel,
   formatLanguage,
   formatTime,
+  humanizeCode,
   isCustomerSender,
   isDeskSender,
 } from "@/lib/ui/format";
 
-type ChatMessage = {
-  id: string;
+type ChatMessage = MergeableChatMessage & {
+  pending?: boolean;
+  failed?: boolean;
+};
+
+type OrderSummary = {
+  brand?: string | null;
+  awb?: string | null;
+  payment_mode?: string | null;
+  cod_amount?: number | null;
+  attempts?: number | null;
+  reason_code?: string | null;
+};
+
+type ServerMessage = {
+  id: number | string;
   sender: string;
   body: string;
   created_at: string;
-  pending?: boolean;
-  failed?: boolean;
-  clientId?: string;
+  client_id?: string | null;
 };
 
 type ChatPayload = {
   conversation_id: string;
   state: string;
-  messages: ChatMessage[];
   language?: string;
+  messages?: ServerMessage[];
+  quick_replies?: string[];
+  order_summary?: OrderSummary | null;
 };
 
 type SendPayload = {
@@ -40,6 +56,75 @@ type SendPayload = {
 function makeId() {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
   return `m_${Date.now()}_${Math.random().toString(16).slice(2)}`;
+}
+
+function mapServerMessage(m: ServerMessage): ChatMessage {
+  return {
+    id: String(m.id),
+    sender: String(m.sender ?? "bot"),
+    body: String(m.body ?? ""),
+    created_at: String(m.created_at ?? new Date().toISOString()),
+    client_id: m.client_id ?? null,
+  };
+}
+
+function maxServerId(messages: ChatMessage[]): number {
+  let max = 0;
+  for (const m of messages) {
+    if (m.id.startsWith("local_")) continue;
+    const n = Number(m.id);
+    if (Number.isFinite(n) && n > max) max = n;
+  }
+  return max;
+}
+
+function summaryLabels(language?: string) {
+  const lang = (language ?? "en").toLowerCase();
+  if (lang === "hi") {
+    return {
+      payment: "भुगतान",
+      cod: "कैश ऑन डिलीवरी",
+      prepaid: "प्रीपेड",
+      attempts: "डिलीवरी प्रयास",
+      issue: "डिलीवरी समस्या",
+      unknown: "उपलब्ध नहीं",
+    };
+  }
+  if (lang === "ta") {
+    return {
+      payment: "கட்டணம்",
+      cod: "டெலிவரியில் பணம்",
+      prepaid: "Prepaid",
+      attempts: "டெலிவரி முயற்சிகள்",
+      issue: "டெலிவரி சிக்கல்",
+      unknown: "தகவல் இல்லை",
+    };
+  }
+  return {
+    payment: "Payment",
+    cod: "Cash on delivery",
+    prepaid: "Prepaid",
+    attempts: "Delivery attempts",
+    issue: "Delivery issue",
+    unknown: "Not available",
+  };
+}
+
+function paymentLabel(summary: OrderSummary, language?: string): string {
+  const labels = summaryLabels(language);
+  const mode = (summary.payment_mode ?? "").toLowerCase();
+  const amount =
+    typeof summary.cod_amount === "number" && Number.isFinite(summary.cod_amount)
+      ? summary.cod_amount
+      : null;
+  if (mode === "cod" || mode === "cash_on_delivery" || mode === "cash") {
+    return amount !== null && amount > 0
+      ? `${labels.cod} · ₹${amount.toLocaleString("en-IN")}`
+      : labels.cod;
+  }
+  if (mode === "prepaid" || mode === "paid" || mode === "online") return labels.prepaid;
+  if (amount !== null && amount > 0) return `${labels.cod} · ₹${amount.toLocaleString("en-IN")}`;
+  return labels.unknown;
 }
 
 function statusInfo(state?: string) {
@@ -69,6 +154,9 @@ function sendErrorFor(status: number, code?: string): string {
   if (status === 429 || code === "rate_limited") {
     return "Too many messages just now. Wait a moment and try again.";
   }
+  if (status === 503 || code === "rate_limit_unavailable") {
+    return "The chat service is temporarily busy. Please try again in a moment.";
+  }
   if (status === 404) return "This chat link is no longer available.";
   return "Message not sent. Check your connection and try again.";
 }
@@ -88,11 +176,19 @@ export default function CustomerChatPage() {
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const shouldStickRef = useRef(true);
   const sendingRef = useRef(false);
+  const messagesRef = useRef<ChatMessage[]>([]);
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
 
   const lang = data?.language || "en";
   const closed = (data?.state || "").toUpperCase() === "CLOSED";
   const optedOut = (data?.state || "").toUpperCase() === "OPTED_OUT";
   const status = statusInfo(data?.state);
+  const orderSummary = data?.order_summary ?? null;
+  const quickReplies = Array.isArray(data?.quick_replies) ? data!.quick_replies! : [];
+  const labels = summaryLabels(lang);
 
   useEffect(() => {
     if (!token) return;
@@ -117,7 +213,7 @@ export default function CustomerChatPage() {
         if (!cancelled && json && "messages" in json) {
           const payload = json as ChatPayload;
           setData(payload);
-          setMessages(Array.isArray(payload.messages) ? payload.messages : []);
+          setMessages(Array.isArray(payload.messages) ? payload.messages.map(mapServerMessage) : []);
         }
       } catch {
         if (!cancelled) setError("We could not load this chat right now. Check your connection and try again.");
@@ -131,25 +227,47 @@ export default function CustomerChatPage() {
     };
   }, [token]);
 
+  // Incremental refresh: only fetch messages newer than the last server id.
+  const refreshIncremental = useCallback(async () => {
+    if (!token) return;
+    const afterId = maxServerId(messagesRef.current);
+    const url =
+      afterId > 0
+        ? `/api/chat/${encodeURIComponent(token)}?after_id=${afterId}`
+        : `/api/chat/${encodeURIComponent(token)}`;
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      if (res.status === 404) {
+        setNotFound(true);
+        return;
+      }
+      if (!res.ok) return;
+      const payload = (await res.json().catch(() => null)) as ChatPayload | null;
+      if (!payload || !Array.isArray(payload.messages)) return;
+      const incoming = payload.messages.map(mapServerMessage);
+      setMessages((prev) => mergeServerMessages(prev, incoming));
+      setData((prev) => ({
+        conversation_id: payload.conversation_id ?? prev?.conversation_id ?? "",
+        state: payload.state ?? prev?.state ?? "",
+        language: payload.language ?? prev?.language,
+        quick_replies: payload.quick_replies ?? prev?.quick_replies ?? [],
+        order_summary: payload.order_summary !== undefined ? payload.order_summary : prev?.order_summary ?? null,
+      }));
+      setError(null);
+    } catch {
+      // try again on the next tick
+    }
+  }, [token]);
+
   // Poll so that replies from the delivery team show up without a reload.
   useEffect(() => {
     if (!token || notFound) return;
     const interval = window.setInterval(async () => {
       if (sendingRef.current || document.hidden) return;
-      try {
-        const res = await fetch(`/api/chat/${encodeURIComponent(token)}`, { cache: "no-store" });
-        if (!res.ok) return;
-        const payload = (await res.json()) as ChatPayload;
-        if (sendingRef.current || !Array.isArray(payload.messages)) return;
-        setData(payload);
-        setError(null);
-        setMessages((prev) => [...payload.messages, ...prev.filter((m) => m.failed)]);
-      } catch {
-        // try again on the next tick
-      }
+      await refreshIncremental();
     }, 5000);
     return () => window.clearInterval(interval);
-  }, [token, notFound]);
+  }, [token, notFound, refreshIncremental]);
 
   function onScroll() {
     const el = listRef.current;
@@ -207,22 +325,12 @@ export default function CustomerChatPage() {
         );
         return;
       }
-      setMessages((prev) => {
-        const next = prev.map((m) =>
-          m.clientId === clientId ? { ...m, pending: false, failed: false } : m,
-        );
-        const replies = Array.isArray(json?.replies) ? json!.replies! : [];
-        const replyMsgs: ChatMessage[] = replies
-          .map((r, i) => ({
-            id: `reply_${clientId}_${i}_${makeId()}`,
-            sender: "agent",
-            body: String(r?.text ?? ""),
-            created_at: new Date().toISOString(),
-          }))
-          .filter((m) => m.body.length > 0);
-        return [...next, ...replyMsgs];
-      });
+      setMessages((prev) =>
+        prev.map((m) => (m.clientId === clientId ? { ...m, pending: false, failed: false } : m)),
+      );
       if (json?.state) setData((d) => (d ? { ...d, state: json.state as string } : d));
+      // Pull the persisted customer message + bot replies incrementally.
+      await refreshIncremental();
     } catch {
       setSendError("Message not sent. Check your connection and try again.");
       setMessages((prev) =>
@@ -249,6 +357,9 @@ export default function CustomerChatPage() {
     if (closed) return "This chat is closed";
     return "Type your reply...";
   }, [closed, optedOut]);
+
+  const showQuickReplies =
+    !loading && !notFound && !error && !closed && !optedOut && quickReplies.length > 0;
 
   return (
     <main className="flex h-[100dvh] min-h-screen flex-col bg-chat-grid text-ink" lang={lang}>
@@ -292,15 +403,15 @@ export default function CustomerChatPage() {
           {loading && (
             <div className="space-y-5" aria-label="Loading messages">
               <div className="flex items-end gap-2.5">
-                <div className="h-7 w-7 shrink-0 animate-pulse rounded-full bg-slate-200" />
-                <div className="h-20 w-3/4 animate-pulse rounded-bubble rounded-bl-md bg-slate-200/80" />
+                <div className="h-7 w-7 shrink-0 animate-pulse rounded-full bg-slate-200 dark:bg-slate-700" />
+                <div className="h-20 w-3/4 animate-pulse rounded-bubble rounded-bl-md bg-slate-200/80 dark:bg-slate-700/60" />
               </div>
               <div className="flex justify-end">
                 <div className="h-12 w-1/2 animate-pulse rounded-bubble rounded-br-md bg-accent/15" />
               </div>
               <div className="flex items-end gap-2.5">
-                <div className="h-7 w-7 shrink-0 animate-pulse rounded-full bg-slate-200" />
-                <div className="h-16 w-2/3 animate-pulse rounded-bubble rounded-bl-md bg-slate-200/80" />
+                <div className="h-7 w-7 shrink-0 animate-pulse rounded-full bg-slate-200 dark:bg-slate-700" />
+                <div className="h-16 w-2/3 animate-pulse rounded-bubble rounded-bl-md bg-slate-200/80 dark:bg-slate-700/60" />
               </div>
               <p className="sr-only">Loading chat...</p>
             </div>
@@ -331,6 +442,40 @@ export default function CustomerChatPage() {
                 Try again
               </button>
             </div>
+          )}
+
+          {!loading && !notFound && !error && orderSummary && (
+            <section
+              className="mb-5 rounded-card border border-line bg-surface p-4 shadow-soft"
+              aria-label="Order summary"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-ink">{orderSummary.brand || "Your delivery"}</h2>
+                {orderSummary.awb && (
+                  <span className="rounded-full border border-line bg-paper px-2.5 py-0.5 text-[11px] font-medium text-muted">
+                    AWB {orderSummary.awb}
+                  </span>
+                )}
+              </div>
+              <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-3">
+                <div>
+                  <dt className="text-muted">{labels.payment}</dt>
+                  <dd className="mt-0.5 font-medium text-ink">{paymentLabel(orderSummary, lang)}</dd>
+                </div>
+                {(orderSummary.attempts ?? 0) > 0 && (
+                  <div>
+                    <dt className="text-muted">{labels.attempts}</dt>
+                    <dd className="mt-0.5 font-medium text-ink">{orderSummary.attempts}</dd>
+                  </div>
+                )}
+                {orderSummary.reason_code && (
+                  <div>
+                    <dt className="text-muted">{labels.issue}</dt>
+                    <dd className="mt-0.5 font-medium text-ink">{humanizeCode(orderSummary.reason_code)}</dd>
+                  </div>
+                )}
+              </dl>
+            </section>
           )}
 
           {!loading && !notFound && !error && messages.length === 0 && (
@@ -395,6 +540,21 @@ export default function CustomerChatPage() {
 
       <footer className="z-20 shrink-0 border-t border-line bg-surface/95 px-4 py-3 backdrop-blur sm:px-6">
         <div className="mx-auto w-full max-w-2xl">
+          {showQuickReplies && (
+            <div className="mb-2 flex flex-wrap gap-2" aria-label="Quick replies">
+              {quickReplies.map((text) => (
+                <button
+                  key={text}
+                  type="button"
+                  onClick={() => void sendMessage(text)}
+                  disabled={sending}
+                  className="inline-flex min-h-9 items-center rounded-full border border-line bg-paper px-3 py-1.5 text-sm font-medium text-ink-soft transition-colors hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {text}
+                </button>
+              ))}
+            </div>
+          )}
           {sendError && (
             <div className="mb-2 rounded-card border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" role="status">
               {sendError}

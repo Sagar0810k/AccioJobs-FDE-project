@@ -1,5 +1,42 @@
-﻿import { timingSafeEqual } from "node:crypto";
+﻿import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { getEnv } from "@/lib/env";
+
+const SCRYPT_KEYLEN = 64;
+
+/** Hashes an agent password with scrypt and a random salt. Format: scrypt$saltHex$hashHex. */
+export function hashPassword(password: string): string {
+  const salt = randomBytes(16);
+  const hash = scryptSync(password, salt, SCRYPT_KEYLEN);
+  return `scrypt$${salt.toString("hex")}$${hash.toString("hex")}`;
+}
+
+export function verifyPassword(password: string, stored: string): boolean {
+  const parts = stored.split("$");
+  if (parts.length !== 3 || parts[0] !== "scrypt") return false;
+  const saltHex = parts[1] ?? "";
+  const hashHex = parts[2] ?? "";
+  if (!saltHex || !hashHex) return false;
+  try {
+    const salt = Buffer.from(saltHex, "hex");
+    const expected = Buffer.from(hashHex, "hex");
+    if (salt.length === 0 || expected.length !== SCRYPT_KEYLEN) return false;
+    const actual = scryptSync(password, salt, SCRYPT_KEYLEN);
+    return actual.length === expected.length && timingSafeEqual(actual, expected);
+  } catch {
+    return false;
+  }
+}
+
+export function extractBearerToken(request: Request): string | null {
+  const auth = request.headers.get("authorization");
+  if (!auth || !auth.toLowerCase().startsWith("bearer ")) return null;
+  const token = auth.slice(7).trim();
+  return token.length > 0 ? token : null;
+}
+
+export function hashSessionToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
 
 function safeEqual(a: string, b: string): boolean {
   const aa = Buffer.from(a);

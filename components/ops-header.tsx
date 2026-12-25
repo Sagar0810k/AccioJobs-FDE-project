@@ -20,7 +20,7 @@ export function OpsHeader({ onRefresh, onSignOut, busy = false }: OpsHeaderProps
           <span className="hidden h-5 w-px bg-line sm:block" aria-hidden="true" />
           <Link
             href="/"
-            className="self-start hidden min-h-10 items-center rounded-card px-2.5 py-2 text-sm font-medium text-muted transition-colors hover:bg-surface hover:text-ink md:inline-flex"
+            className="hidden min-h-10 items-center rounded-card px-2.5 py-2 text-sm font-medium text-muted transition-colors hover:bg-surface hover:text-ink md:inline-flex"
             aria-label="Home"
             accessKey="h"
           >
@@ -28,7 +28,7 @@ export function OpsHeader({ onRefresh, onSignOut, busy = false }: OpsHeaderProps
           </Link>
           <Link
             href="/demo"
-            className="self-start hidden min-h-10 items-center rounded-card px-2.5 py-2 text-sm font-medium text-muted transition-colors hover:bg-surface hover:text-ink md:inline-flex"
+            className="hidden min-h-10 items-center rounded-card px-2.5 py-2 text-sm font-medium text-muted transition-colors hover:bg-surface hover:text-ink md:inline-flex"
             aria-label="Demo"
             accessKey="d"
           >
@@ -62,7 +62,7 @@ export function OpsHeader({ onRefresh, onSignOut, busy = false }: OpsHeaderProps
         <div className="flex items-center gap-1.5 sm:gap-2">
           <Link
             href="/ops"
-            className="self-start hidden text-sm font-medium text-ink-soft transition-colors hover:text-ink sm:inline-flex"
+            className="hidden min-h-10 items-center rounded-card px-2.5 text-sm font-medium text-ink-soft transition-colors hover:bg-surface hover:text-ink sm:inline-flex"
             aria-label="Ops console"
           >
             Ops console

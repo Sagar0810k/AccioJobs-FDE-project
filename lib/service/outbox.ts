@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from "pg";
 import { actionToOutbox, type AgentAction } from "@/lib/agent/engine";
 import { decryptJson, encryptJson } from "@/lib/security";
 
-export type OutboxKind = "outcome" | "opt_out";
+export type OutboxKind = "outcome" | "opt_out" | "reattempt_change";
 export type OutboxActionName = "reattempt" | "address" | "prepaid" | "rto" | "opt_out";
 export type OutboxStatus = "pending" | "processing" | "done" | "failed";
 
@@ -70,6 +70,7 @@ export function buildOutboxIdempotencyKey(input: {
 export function agentActionToTmsIntent(
   action: AgentAction,
   ctx: { awb: string; city?: string | null },
+  opts?: { postDoneReschedule?: boolean },
 ): TmsIntent | null {
   const mapped = actionToOutbox(action);
   if (!mapped) return null;
@@ -79,7 +80,7 @@ export function agentActionToTmsIntent(
       return { kind: mapped.kind, action: mapped.action, payload: {} };
     case "reattempt":
       return {
-        kind: mapped.kind,
+        kind: opts?.postDoneReschedule ? "reattempt_change" : mapped.kind,
         action: mapped.action,
         payload: { date: action.date, slot: action.slot },
       };

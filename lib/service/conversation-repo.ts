@@ -291,17 +291,81 @@ export async function updateConversationState(
 
 export async function listMessages(
   db: DbQueryer,
-  input: { conversationId: string; limit?: number },
+  input: { conversationId: string; limit?: number; afterId?: number },
 ): Promise<MessageRow[]> {
   const limit = Math.max(1, Math.min(500, Math.trunc(input.limit ?? 200)));
+  const afterId =
+    typeof input.afterId === "number" && Number.isFinite(input.afterId) && input.afterId >= 0
+      ? Math.trunc(input.afterId)
+      : null;
+
+  if (afterId !== null) {
+    const res = await db.query<MessageRow>(
+      `select * from messages
+       where conversation_id = $1 and id > $2
+       order by id asc
+       limit $3`,
+      [input.conversationId, afterId, limit],
+    );
+    return res.rows;
+  }
+
+  // Initial load returns the latest messages (ascending) so long chats keep recent context.
   const res = await db.query<MessageRow>(
-    `select * from messages
-     where conversation_id = $1
-     order by id asc
-     limit $2`,
+    `select * from (
+       select * from messages
+       where conversation_id = $1
+       order by id desc
+       limit $2
+     ) recent
+     order by id asc`,
     [input.conversationId, limit],
   );
   return res.rows;
+}
+
+export type ChatOrderSummary = {
+  brand: string | null;
+  awb: string | null;
+  payment_mode: string | null;
+  cod_amount: number | null;
+  attempts: number;
+  reason_code: string | null;
+};
+
+/**
+ * Safe customer-facing order summary for the chat page. Only non-PII shipment fields
+ * (no address/phone/name).
+ */
+export async function getChatOrderSummary(
+  db: DbQueryer,
+  conv: Pick<ConversationRow, "tenant_id" | "awb" | "attempts">,
+): Promise<ChatOrderSummary | null> {
+  if (!conv.tenant_id || !conv.awb) return null;
+  const res = await db.query<{
+    brand: string | null;
+    awb: string | null;
+    payment_mode: string | null;
+    cod_amount: number | string | null;
+    reason_code: string | null;
+  }>(
+    `select brand, awb, payment_mode, cod_amount, reason_code
+     from shipments
+     where tenant_id = $1 and awb = $2
+     limit 1`,
+    [conv.tenant_id, conv.awb],
+  );
+  const row = res.rows[0];
+  if (!row) return null;
+  const cod = row.cod_amount === null || row.cod_amount === undefined ? null : Number(row.cod_amount);
+  return {
+    brand: row.brand ?? null,
+    awb: row.awb ?? conv.awb,
+    payment_mode: row.payment_mode ?? null,
+    cod_amount: cod !== null && Number.isFinite(cod) ? cod : null,
+    attempts: Number.isFinite(Number(conv.attempts)) ? Math.max(0, Math.trunc(Number(conv.attempts))) : 0,
+    reason_code: row.reason_code ?? null,
+  };
 }
 
 export async function upsertOptOut(

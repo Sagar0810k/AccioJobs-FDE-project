@@ -37,7 +37,13 @@ export type TemplateKey =
   | "addr_field_line1"
   | "addr_field_landmark"
   | "addr_field_pincode"
-  | "reminder";
+  | "reminder"
+  | "pay_cod_amount"
+  | "pay_prepaid"
+  | "pay_unknown"
+  | "slot_morning"
+  | "slot_afternoon"
+  | "slot_evening";
 
 type Dict = Record<TemplateKey, string>;
 
@@ -59,7 +65,7 @@ const EN: Dict = {
   handoff: "I'm connecting you with our team for help.",
   opted_out: "You have been opted out. We will not message you again.",
   not_understood: "Sorry, I didn't understand. Please reply with the requested details.",
-  sunday_unavailable: "Sunday delivery is not available. Please choose another day (today to next 3 days).",
+  sunday_unavailable: "Sunday delivery is not available. Available days: {allowed}.",
   opening_generic: "Hi, about your delivery: please reply with what you need (reschedule, address update, or help from our team).",
   refuse_promise: "Sorry, I can't promise refunds, discounts, free delivery, or an exact delivery time. I can help with reschedule, address update, prepaid switch, or connect you to our team.",
   abusive_close: "I can help with your delivery, but I can't continue with abusive messages. I'm connecting you with our team.",
@@ -77,8 +83,14 @@ const EN: Dict = {
   addr_field_line1: "house/flat",
   addr_field_landmark: "landmark",
   addr_field_pincode: "6-digit pincode",
-  out_of_range: "Please choose a day within the next 3 days (today to day after tomorrow).",
+  out_of_range: "I can only schedule within the next 3 days. Available days: {allowed}.",
   reminder: "Just a reminder about your delivery. Please reply with your preferred option, or reply STOP to opt out.",
+  pay_cod_amount: "The cash-on-delivery amount for this order is ₹{amount}. Please keep it ready for the delivery attempt.",
+  pay_prepaid: "This order is prepaid, so there is no cash-on-delivery amount due at delivery.",
+  pay_unknown: "I don't have the payment details here. I'm connecting you with our team to confirm.",
+  slot_morning: "morning",
+  slot_afternoon: "afternoon",
+  slot_evening: "evening",
 };
 
 const HINGLISH: Dict = {
@@ -99,7 +111,7 @@ const HINGLISH: Dict = {
   handoff: "Main aapko hamari team se connect kar raha/rahi hoon.",
   opted_out: "Aap opt-out ho gaye hain. Hum aapko aur message nahi bhejenge.",
   not_understood: "Maaf kijiye, mujhe samajh nahi aaya. Kripya requested details bhejein.",
-  sunday_unavailable: "Sunday delivery available nahi hai. Kripya koi aur din choose karein (aaj se agle 3 din).",
+  sunday_unavailable: "Sunday delivery available nahi hai. Available din: {allowed}.",
   opening_generic: "Hi, aapki delivery ke baare mein: please batayein aapko kya chahiye (reschedule, address update, ya team ki help).",
   refuse_promise: "Maaf kijiye, main refund, discount, free delivery, ya exact delivery time ka promise nahi kar sakta/sakti. Main reschedule, address update, prepaid switch, ya team se connect karne mein help kar sakta/sakti hoon.",
   abusive_close: "Main delivery mein help kar sakta/sakti hoon, lekin abusive messages ke saath continue nahi kar sakta/sakti. Main aapko team se connect kar raha/rahi hoon.",
@@ -117,8 +129,14 @@ const HINGLISH: Dict = {
   addr_field_line1: "house/flat",
   addr_field_landmark: "landmark",
   addr_field_pincode: "6-digit pincode",
-  out_of_range: "Kripya agle 3 din ke andar ka din choose karein (aaj se parso tak).",
+  out_of_range: "Main sirf agle 3 din ke andar schedule kar sakta/sakti hoon. Available din: {allowed}.",
   reminder: "Delivery ke baare mein ek reminder. Kripya apna preferred option reply karein, ya opt out ke liye STOP likhein.",
+  pay_cod_amount: "Is order ka cash-on-delivery amount ₹{amount} hai. Kripya delivery ke time ise ready rakhein.",
+  pay_prepaid: "Ye order prepaid hai, isliye delivery par koi cash-on-delivery amount nahi dena hai.",
+  pay_unknown: "Mere paas yahan payment details nahi hain. Confirm karne ke liye main aapko team se connect kar raha/rahi hoon.",
+  slot_morning: "subah",
+  slot_afternoon: "dopahar",
+  slot_evening: "shaam",
 };
 
 const HI: Dict = {
@@ -139,7 +157,7 @@ const HI: Dict = {
   handoff: "मैं आपको हमारी टीम से जोड़ रहा/रही हूँ।",
   opted_out: "आपने ऑप्ट-आउट कर दिया है। हम आपको और संदेश नहीं भेजेंगे।",
   not_understood: "माफ़ कीजिए, मुझे समझ नहीं आया। कृपया माँगी गई जानकारी भेजें।",
-  sunday_unavailable: "रविवार को डिलीवरी उपलब्ध नहीं है। कृपया कोई और दिन चुनें (आज से अगले 3 दिन)।",
+  sunday_unavailable: "रविवार को डिलीवरी उपलब्ध नहीं है। उपलब्ध दिन: {allowed}।",
   opening_generic: "नमस्ते, आपकी डिलीवरी के बारे में: कृपया बताएं आपको क्या चाहिए (रीशेड्यूल, पता अपडेट, या टीम से मदद)।",
   refuse_promise: "माफ़ कीजिए, मैं रिफंड, डिस्काउंट, मुफ़्त डिलीवरी या सटीक डिलीवरी समय का वादा नहीं कर सकता/सकती। मैं रीशेड्यूल, पता अपडेट, प्रीपेड स्विच, या टीम से जोड़ने में मदद कर सकता/सकती हूँ।",
   abusive_close: "मैं डिलीवरी में मदद कर सकता/सकती हूँ, लेकिन अपमानजनक संदेशों के साथ आगे नहीं बढ़ सकता/सकती। मैं आपको टीम से जोड़ रहा/रही हूँ।",
@@ -157,9 +175,14 @@ const HI: Dict = {
   addr_field_line1: "घर/फ्लैट",
   addr_field_landmark: "लैंडमार्क",
   addr_field_pincode: "6-अंकों का पिनकोड",
-  out_of_range: "कृपया अगले 3 दिनों के भीतर का दिन चुनें (आज से परसों तक)।",
+  out_of_range: "मैं केवल अगले 3 दिनों के भीतर शेड्यूल कर सकता/सकती हूँ। उपलब्ध दिन: {allowed}।",
   reminder: "आपकी डिलीवरी के बारे में एक रिमाइंडर। कृपया अपना पसंदीदा विकल्प भेजें, या ऑप्ट आउट के लिए STOP लिखें।",
-
+  pay_cod_amount: "इस ऑर्डर की कैश-ऑन-डिलीवरी राशि ₹{amount} है। कृपया डिलीवरी के समय इसे तैयार रखें।",
+  pay_prepaid: "यह ऑर्डर प्रीपेड है, इसलिए डिलीवरी पर कोई कैश-ऑन-डिलीवरी राशि देय नहीं है।",
+  pay_unknown: "मेरे पास यहाँ भुगतान की जानकारी नहीं है। पुष्टि के लिए मैं आपको टीम से जोड़ रहा/रही हूँ।",
+  slot_morning: "सुबह",
+  slot_afternoon: "दोपहर",
+  slot_evening: "शाम",
 };
 
 const TA: Dict = {
@@ -180,7 +203,7 @@ const TA: Dict = {
   handoff: "உங்களுக்கு உதவ எங்கள் குழுவுடன் இணைக்கிறேன்.",
   opted_out: "நீங்கள் opt-out செய்துவிட்டீர்கள். இனி உங்களுக்கு செய்தி அனுப்ப மாட்டோம்.",
   not_understood: "மன்னிக்கவும், புரியவில்லை. தயவுசெய்து கேட்ட விவரங்களை அனுப்பவும்.",
-  sunday_unavailable: "ஞாயிற்றுக்கிழமை டெலிவரி கிடைக்காது. தயவுசெய்து வேறு நாளை தேர்வு செய்யவும் (இன்று முதல் அடுத்த 3 நாட்கள்).",
+  sunday_unavailable: "ஞாயிற்றுக்கிழமை டெலிவரி கிடைக்காது. கிடைக்கும் நாட்கள்: {allowed}.",
   opening_generic: "வணக்கம், உங்கள் டெலிவரி பற்றி: உங்களுக்கு என்ன வேண்டும் என்று பதிலளிக்கவும் (மீண்டும் திட்டமிட, முகவரி புதுப்பிக்க, அல்லது குழு உதவி).",
   refuse_promise: "மன்னிக்கவும், பணத்திரும்பல், தள்ளுபடி, இலவச டெலிவரி அல்லது சரியான டெலிவரி நேரம் என்று உறுதி சொல்ல முடியாது. மீண்டும் திட்டமிட, முகவரி புதுப்பிக்க, prepaid-க்கு மாற்ற, அல்லது குழுவுடன் இணைக்க உதவ முடியும்.",
   abusive_close: "டெலிவரிக்கு நான் உதவ முடியும், ஆனால் அவமதிப்பான செய்திகளுடன் தொடர முடியாது. உங்களை எங்கள் குழுவுடன் இணைக்கிறேன்.",
@@ -198,9 +221,14 @@ const TA: Dict = {
   addr_field_line1: "வீடு/பிளாட்",
   addr_field_landmark: "அடையாள இடம்",
   addr_field_pincode: "6 இலக்க பின்கோடு",
-  out_of_range: "தயவுசெய்து அடுத்த 3 நாட்களுக்குள் ஒரு நாளை தேர்வு செய்யவும் (இன்று முதல் நாளை மறுநாள் வரை).",
+  out_of_range: "அடுத்த 3 நாட்களுக்குள் மட்டுமே திட்டமிட முடியும். கிடைக்கும் நாட்கள்: {allowed}.",
   reminder: "உங்கள் டெலிவரி பற்றிய நினைவூட்டல். உங்கள் விருப்பத்தை பதில் செய்யவும், அல்லது opt out செய்ய STOP என்று பதிலளிக்கவும்.",
-
+  pay_cod_amount: "இந்த ஆர்டரின் கேஷ்-ஆன்-டெலிவரி தொகை ₹{amount}. டெலிவரியின் போது தயாராக வைத்திருக்கவும்.",
+  pay_prepaid: "இந்த ஆர்டர் prepaid, எனவே டெலிவரியின் போது கேஷ் தொகை எதுவும் செலுத்த வேண்டியதில்லை.",
+  pay_unknown: "என்னிடம் கட்டண விவரங்கள் இங்கு இல்லை. உறுதிப்படுத்த உங்களை குழுவுடன் இணைக்கிறேன்.",
+  slot_morning: "காலை",
+  slot_afternoon: "மதியம்",
+  slot_evening: "மாலை",
 };
 
 const DICTS: Record<Language, Dict> = { en: EN, hinglish: HINGLISH, hi: HI, ta: TA };

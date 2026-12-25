@@ -139,6 +139,7 @@ export function eventLabel(type?: string | null): string {
     opt_out_local_only: "Opt-out saved locally",
     outcome_applied: "Outcome applied",
     reminder_sent: "Reminder sent",
+    ai_summary: "AI summary generated",
   };
   return map[type] ?? humanizeCode(type);
 }

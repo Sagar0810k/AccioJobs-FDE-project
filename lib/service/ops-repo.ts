@@ -299,6 +299,21 @@ export async function getConversationDetail(
   };
 }
 
+export type OpsDailyCount = {
+  date: string;
+  contacted: number;
+  resolved: number;
+  rescued: number;
+};
+
+export type OpsOutcomeCounts = {
+  done: number;
+  handoff: number;
+  closed: number;
+  opted_out: number;
+  other: number;
+};
+
 export type OpsMetrics = {
   contacted: number;
   resolved: number;
@@ -308,18 +323,40 @@ export type OpsMetrics = {
   token_output_sum: number;
   token_total_sum: number;
   llm_cost_usd_sum: number;
+  total_conversations: number;
+  rescue_rate: number;
+  handoff_rate: number;
+  avg_resolution_minutes: number | null;
+  outcomes: OpsOutcomeCounts;
+  daily: OpsDailyCount[];
 };
 
-export async function getOpsMetrics(db: DbQueryer): Promise<OpsMetrics> {
+function roundTo(value: number, digits: number): number {
+  const f = 10 ** digits;
+  return Math.round(value * f) / f;
+}
+
+export async function getOpsMetrics(db: DbQueryer, now: Date = new Date()): Promise<OpsMetrics> {
   const counts = await db.query<{
-    contacted: string | number;
-    resolved: string | number;
-    rescued: string | number;
-    pending_handoff: string | number;
+    total_conversations: string | number | null;
+    contacted: string | number | null;
+    resolved: string | number | null;
+    rescued: string | number | null;
+    pending_handoff: string | number | null;
+    done: string | number | null;
+    handoff: string | number | null;
+    closed: string | number | null;
+    opted_out: string | number | null;
+    avg_resolution_seconds: string | number | null;
   }>(`
     select
+      count(*) as total_conversations,
       count(*) filter (where contacted_at is not null) as contacted,
       count(*) filter (where resolved_at is not null) as resolved,
+      count(*) filter (where state = 'DONE') as done,
+      count(*) filter (where state = 'HANDOFF') as handoff,
+      count(*) filter (where state = 'CLOSED') as closed,
+      count(*) filter (where state = 'OPTED_OUT') as opted_out,
       count(*) filter (
         where state = 'DONE'
           and exists (
@@ -328,7 +365,8 @@ export async function getOpsMetrics(db: DbQueryer): Promise<OpsMetrics> {
               and e.type in ('tms_write_ok','tms_write_ok_batch','outcome_applied')
           )
       ) as rescued,
-      count(*) filter (where state = 'HANDOFF' or (mode = 'human' and state not in ('DONE','CLOSED','OPTED_OUT'))) as pending_handoff
+      count(*) filter (where state = 'HANDOFF' or (mode = 'human' and state not in ('DONE','CLOSED','OPTED_OUT'))) as pending_handoff,
+      avg(extract(epoch from (resolved_at - contacted_at))) filter (where resolved_at is not null and contacted_at is not null) as avg_resolution_seconds
     from conversations
   `);
   const c = counts.rows[0];
@@ -346,14 +384,66 @@ export async function getOpsMetrics(db: DbQueryer): Promise<OpsMetrics> {
   };
   const inputSum = toNum(t?.input_sum);
   const outputSum = toNum(t?.output_sum);
+
+  const dailyRes = await db.query<{
+    date: string;
+    contacted: string | number | null;
+    resolved: string | number | null;
+    rescued: string | number | null;
+  }>(
+    `with days as (
+       select generate_series($1::date - interval '6 days', $1::date, interval '1 day')::date as day
+     )
+     select
+       to_char(d.day, 'YYYY-MM-DD') as date,
+       count(c.id) filter (where c.contacted_at::date = d.day) as contacted,
+       count(c.id) filter (where c.resolved_at::date = d.day) as resolved,
+       count(c.id) filter (where c.resolved_at::date = d.day and c.state = 'DONE') as rescued
+     from days d
+     left join conversations c
+       on c.contacted_at::date = d.day or c.resolved_at::date = d.day
+     group by d.day
+     order by d.day asc`,
+    [now.toISOString().slice(0, 10)],
+  );
+
+  const total = toNum(c?.total_conversations);
+  const contacted = toNum(c?.contacted);
+  const resolved = toNum(c?.resolved);
+  const rescued = toNum(c?.rescued);
+  const pendingHandoff = toNum(c?.pending_handoff);
+  const done = toNum(c?.done);
+  const handoff = toNum(c?.handoff);
+  const closed = toNum(c?.closed);
+  const optedOut = toNum(c?.opted_out);
+  const other = Math.max(0, total - done - handoff - closed - optedOut);
+  const avgSecondsRaw = c?.avg_resolution_seconds;
+  const avgSeconds =
+    avgSecondsRaw === null || avgSecondsRaw === undefined ? null : Number(avgSecondsRaw);
+  const avgResolutionMinutes =
+    avgSeconds !== null && Number.isFinite(avgSeconds) ? roundTo(Math.max(0, avgSeconds) / 60, 1) : null;
+
+  const daily: OpsDailyCount[] = dailyRes.rows.map((r) => ({
+    date: String(r.date ?? ""),
+    contacted: toNum(r.contacted),
+    resolved: toNum(r.resolved),
+    rescued: toNum(r.rescued),
+  }));
+
   return {
-    contacted: toNum(c?.contacted),
-    resolved: toNum(c?.resolved),
-    rescued: toNum(c?.rescued),
-    pending_handoff: toNum(c?.pending_handoff),
+    contacted,
+    resolved,
+    rescued,
+    pending_handoff: pendingHandoff,
     token_input_sum: inputSum,
     token_output_sum: outputSum,
     token_total_sum: inputSum + outputSum,
     llm_cost_usd_sum: toNum(t?.cost_sum),
+    total_conversations: total,
+    rescue_rate: contacted > 0 ? roundTo(rescued / contacted, 4) : 0,
+    handoff_rate: total > 0 ? roundTo(pendingHandoff / total, 4) : 0,
+    avg_resolution_minutes: avgResolutionMinutes,
+    outcomes: { done, handoff, closed, opted_out: optedOut, other },
+    daily,
   };
 }

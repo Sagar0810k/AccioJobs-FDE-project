@@ -1,15 +1,18 @@
 import { NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
-import { isOpsAuthorized, opsUnauthorizedResponse } from "@/lib/ops-auth";
+import { opsUnauthorizedResponse } from "@/lib/ops-auth";
+import { authorizeOpsRequest } from "@/lib/ops-auth-db";
 import { getOpsMetrics } from "@/lib/service/ops-repo";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  if (!isOpsAuthorized(request)) return opsUnauthorizedResponse();
-
   try {
-    const metrics = await getOpsMetrics(getPool());
+    const db = getPool();
+    const auth = await authorizeOpsRequest(db, request, new Date());
+    if (!auth.ok) return opsUnauthorizedResponse();
+
+    const metrics = await getOpsMetrics(db, new Date());
     return NextResponse.json({ ok: true, metrics });
   } catch {
     return NextResponse.json({ ok: false, error: "internal_error" }, { status: 500 });

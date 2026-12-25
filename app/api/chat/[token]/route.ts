@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
-import { checkRateLimit } from "@/lib/security-rate-limit";
-import { getConversationByPublicToken, listMessages } from "@/lib/service/conversation-repo";
+import { getQuickReplies } from "@/lib/agent/quick-replies";
+import { checkRateLimitSharedSafe, hashRateLimitKey } from "@/lib/security-rate-limit";
+import {
+  getChatOrderSummary,
+  getConversationByPublicToken,
+  listMessages,
+} from "@/lib/service/conversation-repo";
 import { handleInboundMessage } from "@/lib/service/orchestrator";
 import { getTenantApiKey } from "@/lib/service/sync-db";
 import { createTmsClient } from "@/lib/tms/client";
@@ -10,11 +15,19 @@ import { getEnv } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
 
+function parseAfterId(raw: string | null): number | null {
+  if (!raw) return null;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0) return null;
+  return n;
+}
+
 export async function GET(
-  _request: Request,
-  context: { params: { token: string } },
+  request: Request,
+  context: { params: { token: string } | Promise<{ token: string }> },
 ) {
-  const token = context.params?.token?.trim();
+  const params = await Promise.resolve(context.params);
+  const token = typeof params?.token === "string" ? params.token.trim() : "";
   if (!token) {
     return NextResponse.json({ ok: false, error: "not_found" }, { status: 404 });
   }
@@ -26,7 +39,21 @@ export async function GET(
       return NextResponse.json({ ok: false, error: "not_found" }, { status: 404 });
     }
 
-    const messages = await listMessages(db, { conversationId: conv.id, limit: 500 });
+    const url = new URL(request.url);
+    const afterId = parseAfterId(url.searchParams.get("after_id"));
+    const messages = await listMessages(db, {
+      conversationId: conv.id,
+      limit: 500,
+      ...(afterId !== null ? { afterId } : {}),
+    });
+    const summary = await getChatOrderSummary(db, conv);
+    const quickReplies = getQuickReplies({
+      state: conv.state,
+      language: conv.language,
+      reasonCode: summary?.reason_code ?? null,
+      context: conv.context ?? {},
+    });
+
     return NextResponse.json({
       conversation_id: conv.id,
       state: conv.state,
@@ -36,7 +63,10 @@ export async function GET(
         sender: m.sender,
         body: m.body,
         created_at: m.created_at,
+        client_id: m.client_id ?? null,
       })),
+      quick_replies: quickReplies,
+      order_summary: summary,
     });
   } catch {
     return NextResponse.json({ ok: false, error: "internal_error" }, { status: 500 });
@@ -45,17 +75,42 @@ export async function GET(
 
 export async function POST(
   request: Request,
-  context: { params: { token: string } },
+  context: { params: { token: string } | Promise<{ token: string }> },
 ) {
-  const token = context.params?.token?.trim();
+  const params = await Promise.resolve(context.params);
+  const token = typeof params?.token === "string" ? params.token.trim() : "";
   if (!token) {
     return NextResponse.json({ ok: false, error: "not_found" }, { status: 404 });
   }
 
-  const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || request.headers.get("x-real-ip") || "unknown";
-  const rl = checkRateLimit({ key: `chat:msg:${ip}:${token}`, limit: 30, windowMs: 60_000 });
+  const ip =
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    request.headers.get("x-real-ip") ||
+    "unknown";
+
+  let db;
+  try {
+    db = getPool();
+  } catch {
+    return NextResponse.json({ ok: false, error: "rate_limit_unavailable" }, { status: 503 });
+  }
+  const rl = await checkRateLimitSharedSafe(db, {
+    key: hashRateLimitKey(["chat:msg", ip, token]),
+    limit: 30,
+    windowMs: 60_000,
+    now: new Date(),
+  });
   if (!rl.ok) {
-    return NextResponse.json({ ok: false, error: "rate_limited" }, { status: 429 });
+    if (rl.unavailable) {
+      return NextResponse.json({ ok: false, error: "rate_limit_unavailable" }, { status: 503 });
+    }
+    return NextResponse.json(
+      { ok: false, error: "rate_limited" },
+      {
+        status: 429,
+        headers: { "retry-after": String(Math.max(1, Math.ceil(rl.retryAfterMs / 1000))) },
+      },
+    );
   }
 
   let body: unknown;
@@ -80,7 +135,6 @@ export async function POST(
   }
 
   try {
-    const db = getPool();
     const conv = await getConversationByPublicToken(db, token);
     let tmsClient = null as ReturnType<typeof createTmsClient> | null;
     if (conv?.tenant_id) {
