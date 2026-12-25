@@ -11,7 +11,10 @@ export function DarkModeToggle({ className }: DarkModeToggleProps = {}) {
   const [isDark, setIsDark] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
     const saved = localStorage.getItem("dellivery-dark-mode");
-    if (saved) return saved === "true";
+    // Accept only "true" — previous bug saved "false" when dark was ON
+    if (saved === "true") return true;
+    if (saved === "false") return false; // explicitly set light mode
+    // No valid saved preference — check system preference
     const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
     return prefersDark;
   });
