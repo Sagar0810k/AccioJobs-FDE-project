@@ -1,4 +1,5 @@
 ﻿import type { TmsClient } from "@/lib/tms/client";
+import { isAddressComplete } from "@/lib/agent/address";
 import { decodeOutboxPayload, OUTBOX_PAYLOAD_DECRYPT_FAILED, type OutboxRow } from "./outbox";
 
 export type TmsExecDisposition = "retryable_unknown" | "retryable_error" | "terminal_error";
@@ -74,7 +75,8 @@ export async function executeOutboxRow(client: TmsClient, row: OutboxRow): Promi
         const landmark = asString(payload.landmark);
         const city = asString(payload.city);
         const pincode = asString(payload.pincode);
-        if (line1 && landmark && city && pincode) {
+        // Only send address update if all fields are present and the address is complete.
+        if (isAddressComplete({ line1: line1 || null, landmark: landmark || null, pincode: pincode || null })) {
           await client.updateAddress({ awb, line1, landmark, city, pincode, idempotencyKey });
           return { ok: true };
         }

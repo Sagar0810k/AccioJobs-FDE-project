@@ -289,14 +289,33 @@ export async function handleInboundMessage(input: HandleInboundInput): Promise<H
   const conv = await resolveConversation(db, input);
   if (!conv) return { ok: false, replies: [], error: "conversation_not_found" };
 
-  // Lease before any write.
+  // Lease before any write. If an agent has taken over (locked_until in future),
+  // still save the inbound message so the agent can see it later, but don't
+  // send bot replies (return busy so the WhatsApp side knows not to expect a reply).
   const leased = await acquireConversationLease(db, {
     conversationId: conv.id,
     now: input.now,
     leaseMs: input.leaseMs,
   });
-  if (!leased) {
-    return { ok: false, conversationId: conv.id, state: conv.state, replies: [], busy: true };
+  const leaseFailed = !leased;
+  if (leaseFailed) {
+    // Still insert the inbound message so the agent’s conversation history
+    // includes it, but return "busy" so the WhatsApp webhook doesn’t expect a reply.
+    await insertMessage(db, {
+      conversationId: conv.id,
+      sender: "customer",
+      body: input.message,
+      clientId: input.clientId ?? null,
+      meta: input.clientId ? { client_id: input.clientId } : null,
+    });
+    return {
+      ok: true,
+      conversationId: conv.id,
+      state: conv.state,
+      replies: [],
+      busy: true,
+      deduped: false,
+    };
   }
 
   try {

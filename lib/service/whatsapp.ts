@@ -44,7 +44,7 @@ export async function findConversationForPhone(
      join shipments s on s.tenant_id = c.tenant_id and s.awb = c.awb
      where s.phone_hash = any($1::text[])
        and c.state not in ('CLOSED', 'OPTED_OUT')
-     order by c.created_at desc nulls last, c.id desc
+     order by c.last_inbound_at desc nulls last, c.id desc
      limit 1`,
     [hashes],
   );
