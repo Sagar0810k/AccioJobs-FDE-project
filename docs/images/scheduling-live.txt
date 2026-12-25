@@ -1,0 +1,50 @@
+TICK SCHEDULING, SECRETS AND GATES — LIVE STATE (vercel.app, incognito-verified)
+==============================================================================
+
+PROTECTED ENDPOINT:
+----------------------------------------------------------------
+`POST /api/tick` (and GET) is protected by `CRON_SECRET` via `Authorization: Bearer` or `x-cron-secret`; missing/wrong secret fails closed with `401`.
+
+CRON SCHEDULING:
+----------------------------------------------------------------
+| Trigger | Cadence | Notes |
+|---|---|---|
+| Supabase `pg_cron` + `pg_net` | every minute (`* * * * *`) | Calls `private.run_tick()`, which reads the bearer secret from Supabase Vault and POSTs `/api/tick`; configured by `scripts/setup-tick-cron.mjs` |
+| Vercel cron (`vercel.json`) | daily (`0 6 * * *`) | Hobby plan limit; acts as fallback |
+
+WHAT ONE TICK DOES (bounded, safe to repeat):
+----------------------------------------------------------------
+1. Syncs up to 2 pages of 50 NDRs into Postgres `shipments` table
+2. Claims and drains up to 25 outbox rows, retrying with the **same** idempotency key
+3. Sends at most one due reminder per eligible conversation (opt-out/human/lock/recent-inbound guarded)
+4. Inserts and deletes one `keepalive_pings` row so the free Supabase project stays active
+5. Returns counts only (no secrets/PII)
+
+WHY `PG_CRON`:
+----------------------------------------------------------------
+- Vercel Hobby cron runs only once per day (`vercel.json`: `0 6 * * *`). For the required near-real-time behavior, this deployment uses **Supabase `pg_cron` + `pg_net` every minute**:
+- The script idempotently installs `pg_cron`/`pg_net`, stores `CRON_SECRET` in Supabase Vault as `dellivery_tick_cron_secret`, creates `private.run_tick()` (security definer) to POST `/api/tick` with a bearer header, and schedules `dellivery-tick` every minute
+- The secret is never stored in `cron.job` or printed
+- Full runbook and verification SQL: [docs/scheduler.md](./docs/scheduler.md)
+
+REQUIRED ENVIRONMENT:
+----------------------------------------------------------------
+- `.env.local` / shell must have `DATABASE_URL` and the same `CRON_SECRET` as Vercel
+- Run: `node scripts/setup-tick-cron.mjs` to install pg_cron/pg_net, store secret in Vault, and schedule the tick
+
+LIVE VERIFICATION (from this session):
+----------------------------------------------------------------
+- `/api/health` returned `ok: true` with DB ok
+- `/api/tick` with the configured secret returned `200`
+- The Supabase `pg_cron` job fired and received HTTP `200` from `/api/tick`
+- Customer chat and ops screens were checked in a browser (screenshots above)
+- All 57 test files pass (364 tests)
+- `npm run typecheck` clean
+- `npm run build` (Next 16.5.3) succeeds
+
+CRON SECRET MANAGEMENT:
+----------------------------------------------------------------
+- Generate with `openssl rand -hex 32` (or any 32+ byte random value)
+- Keep identical in Vercel and the local env used by the scheduler script
+- Never commit `.env.local` or paste real secrets into docs/issues
+- Stored in Supabase Vault as `dellivery_tick_cron_secret`, never printed or logged

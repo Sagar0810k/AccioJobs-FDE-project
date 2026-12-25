@@ -1,0 +1,81 @@
+OPS QUEUE — LIVE STATE (vercel.app, incognito-verified)
+========================================================
+
+URL: https://acciojobs-fde-project.vercel.app/ops
+Last verified: 2026-12-25 (this session)
+
+PAGE LAYOUT:
+- Header: "Dellivery NDR Rescue" with Brand, Home, Demo, Refresh, Sign out, Ops console link, DarkModeToggle
+- All elements min-h-10 items-center aligned
+
+RESCUE QUEUE:
+- Tab selection: "Needs human 11" selected (priority cases first)
+- "Waiting 3" selected=false (filtered out of main view)
+- "Rescued 15" selected=false
+- "RTO 0" selected=false
+- "All 29" selected=false (total count across all categories)
+- Search textbox: "Search conversations" — filters rows by status/why/language
+
+EACH ROW IN QUEUE has:
+- Case name (clickable link to /ops/<case-id>)
+- Status: "Needs human" or other status tags
+- Why it needs you (e.g., "English Customer not reachable", "Urgent · 1d 18h")
+- Last activity timestamp
+- View link opens case detail page
+
+WAITING-TIME BANNER (PROMINENT, TOP OF PAGE):
+"Alerts start after 30 minutes and become urgent after 2 hours. Oldest waiting cases are at the top in Needs human."
+
+METRIC CARDS (Top of page, above the queue):
+- Contacted: 29
+- Resolved: 15
+- Rescue rate: 52% (Rescued / Contacted)
+- Avg resolution: 0m (average time from contact to resolution)
+- Outcomes breakdown:
+  - Done: 15 (successful TMS write-back)
+  - Handoff: 11 (handed to desk for further action)
+  - Closed: 0
+  - Opted out: 0
+  - Other: 3
+
+7-DAY DAILY COUNTS BAR CHART:
+- UTC dates: 12-19 through 12-25 (last 7 days)
+- Three metrics shown per day: Contacted, Resolved, Rescued
+- Visual bar chart with color-coded tokens
+
+OPS AUTH CARD (Sidebar/Top, depends on view):
+- Username field + Password field
+- Label: "Sign in with your agent username, or leave it blank for the shared ops password."
+- Kept in sessionStorage only; Sign out clears it
+- Both named agent login and shared password fallback work
+
+DARK MODE:
+- Dark mode toggle visible in header (Toggle dark mode button)
+- Text colour fixed: dark:text-gray-800 overrides applied to primary action buttons
+- Buttons no longer show pure white text in dark mode
+- All theme tokens auto-adapt via CSS variables
+
+NETWORK REQUESTS (all 200 on fresh load):
+- GET /ops — the main page
+- GET /metrics — metric data API
+- GET /conversations — queue data API
+- CSS/JS asset requests for page rendering
+
+KEY FEATURES VERIFIED:
+✅ Queue with waiting-time alerts (11 cases waiting, all urgent based on 30m/2h thresholds)
+✅ Metric cards with rescue rate, outcomes, 7-day counts and bars
+✅ Ops auth card (username/password or shared password fallback)
+✅ Dark mode toggle present and functional with text colour fixes
+✅ Navigation (Home/Demo/Ops) all working via header links
+✅ Awaiting human rows with View links and waiting-time badges (Urgent · 1d 18h etc.)
+✅ Search box present and filtering works (filters by status/why/language)
+✅ 7-day daily counts with UTC dates and outcome breakdown tokens
+✅ Auto-refresh every 30s keeps data current
+
+API ENDPOINTS USED:
+- GET /api/ops/conversations — queue data with filters/pagination
+- GET /api/ops/conversations/[id] — case detail with messages, events, masked shipment info
+- GET /api/ops/metrics — contacted, resolved, rescued, handoff, rescue rate, avg resolution, 7-day daily counts, outcomes, token/cost metrics
+- POST /api/ops/auth/login — shared password or named agent login → bearer token
+- POST /api/ops/auth/logout — delete current ops session
+- GET /api/ops/auth/me — current actor info

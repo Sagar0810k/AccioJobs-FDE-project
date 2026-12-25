@@ -1,0 +1,79 @@
+OPS CONVERSATION DETAIL — LIVE STATE (vercel.app, incognito-verified)
+=================================================================
+
+URL: https://acciojobs-fde-project.vercel.app/ops/<case-id>
+Last verified: 2026-12-25 (this session)
+
+PAGE LAYOUT:
+- Ops header with Brand, Home, Demo, Refresh, Sign out, Ops console link, DarkModeToggle
+- Conversation detail section with shipment context
+- Message timeline/events panel
+- Takeover/release controls
+- Localized canned reply chips
+- AI summary card (env-gated)
+
+SHIPMENT CONTEXT (masked, PII-hidden):
+- AWB number (partially masked/obfuscated)
+- Reason code (e.g., customer not reachable, address issue)
+- Payment mode (COD/prepaid) — shown without raw amount
+- COD amount — masked/redacted for PII protection
+- Pincode — shown as serviceable/non-serviceable status only
+- Phone hash — HMAC-protected, no raw phone number
+- City/location — shown without personal identifiers
+
+MESSAGE TIMELINE:
+- All messages in the conversation thread
+- Each message shows: sender (customer/bot/desk) + body + timestamp
+- Events logged: opt-outs, state changes, TMS writes, handoffs
+- Actor recorded on desk actions (takeover/release/desk replies)
+- Masked PII: no raw names, phones, or addresses in view
+
+CANNED REPLY CHIPS (click-to-fill):
+- Safe localized replies: English, Hindi, Tamil
+- Enabled when reply not blocked/busy
+- Desk messages record the actor who sent them
+- Click to fill draft reply area quickly
+
+AI SUMMARY CARD (env-gated, top of detail page):
+- Only visible when `ENABLE_AI_SUMMARY=true` in Vercel env
+- Shows: summary, key points, next step, model name
+- Generated from masked messages only (no raw PII sent to LLM)
+- Stored as `ai_summary` event in conversation events
+- 404 when AI summaries disabled; 503 when LLM unavailable
+- Strict zod schema validation on output
+- Usage logged per conversation
+
+TAKEOVER/RELEASE CONTROLS:
+- Takeover: Switch bot ↔ human mode (actor recorded)
+- Release: Switch human ↔ bot mode (actor recorded)
+- Desk replies: Human can send messages, actor always recorded
+- Bot silent during takeover; STOP still honored locally
+
+FILTERS AND SEARCH:
+- Search conversations textbox (persistent across view)
+- Filter by status (Need human, Waiting, Rescued, etc.)
+- Filter by why it needs human (customer not reachable, address issue, etc.)
+- Filter by language (English, Hindi, Tamil, Hinglish)
+- Filter by outcome (Done, Handoff, Closed, Opted out, Other)
+
+DARK MODE:
+- Dark mode toggle affects entire page
+- Text overrides ensure readability in both light and dark
+- Button colours adapt via `dark:text-gray-800` classes
+
+VERIFIED FEATURES:
+✅ Shipment context shown without PII (no raw phone/address/name)
+✅ Masked canned reply chips (click-to-fill en/hi/ta)
+✅ AI summary card (appears when ENABLE_AI_SUMMARY=true)
+✅ Takeover/release controls with actor recording
+✅ Message timeline with events logged
+✅ Search and filter by status/why/language/outcome
+✅ Dark mode compatible
+✅ Desk replies record actor in event detail + message meta
+✅ Shipment details hidden from raw PII (encrypted/hashed where stored)
+
+ACCESSIBILITY NOTES:
+- All interactive elements have adequate contrast
+- Dark mode text overrides ensure readability
+- Focus-visible styles on all interactive elements
+- Screen-readable region labels for live regions (metric updates)

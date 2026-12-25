@@ -287,8 +287,14 @@ Live smoke check run on 24 Dec 2026: `/api/health` returned `ok: true` with DB o
 - Screenshots and diagrams: [docs/images/](./docs/images/)
 - **Live text state docs** (generated during verification, replace static screenshots):
   - [docs/images/ops-console-live.txt](./docs/images/ops-console-live.txt) — Ops console queue, metrics, auth, dark mode
-  - [docs/images/demo-live.txt](./docs/images/demo-live.txt) — Demo launcher flow and eval API
-  - [docs/images/landing-live.txt](./docs/images/landing-live.txt) — Landing page hero, confirmation gate, languages
+  - [docs/images/customer-chat-live.txt](./docs/images/customer-chat-live.txt) — Customer chat flow, quick replies, order summary, confirmation gate
+  - [docs/images/ops-queue-live.txt](./docs/images/ops-queue-live.txt) — Ops queue waiting-time banner, metric cards, 7-day counts, auth
+  - [docs/images/ops-detail-live.txt](./docs/images/ops-detail-live.txt) — Case detail, shipment context (masked), canned replies, AI summary
+  - [docs/images/demo-launcher-live.txt](./docs/images/demo-launcher-live.txt) — Demo launcher flow, eval API, sandbox requirements
+  - [docs/images/landing-live.txt](./docs/images/landing-live.txt) — Landing page hero, confirmation gate, languages, technical notes
+  - [docs/images/architecture-live.txt](./docs/images/architecture-live.txt) — System diagram, layer boundaries, data model, trade-offs, scheduling
+  - [docs/images/one-turn-flow-live.txt](./docs/images/one-turn-flow-live.txt) — Full turn sequence, core/LLM/TMS interaction, key properties
+  - [docs/images/scheduling-live.txt](./docs/images/scheduling-live.txt) — Tick cron, pg_cron, secrets, verification
 - [docs/diagrams.md](./docs/diagrams.md) — mermaid flowcharts, graph definitions, and visual asset index
 
 ## AI usage

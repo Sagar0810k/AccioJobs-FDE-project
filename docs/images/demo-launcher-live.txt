@@ -1,0 +1,73 @@
+DEMO LAUNCHER — LIVE STATE (vercel.app, incognito-verified)
+===========================================================
+
+URL: https://acciojobs-fde-project.vercel.app/demo
+Last verified: 2026-12-25 (this session)
+
+PAGE CONTENT:
+- Title: "Dellivery NDR Rescue"
+- Description: "How it works" section
+- "Demo launcher" section with step-by-step guide
+
+DEMO LAUNCHER STEPS:
+
+STEP 01 — Start a sandbox conversation:
+- Must match an open NDR returned by the TMS for this tenant key
+- Eval hook: requires `ENABLE_EVAL_HOOKS=true`
+- AWB number field + Show button
+- Calling twice returns the same conversation (idempotent)
+
+STEP 02 — Reply as the customer:
+- Open the chat link and answer naturally
+- The bot asks one question at a time
+- Confirms before any TMS write
+- Customer answers in their language (English, Hindi, Tamil, Hinglish)
+
+STEP 03 — Watch the ops trail:
+- The ops view shows the same messages
+- Shipment context, events and takeover/release controls
+- Sign in with the ops password (shared or named agent)
+- Desk sees timeline, can take over or release
+
+EVAL HOOK REQUIREMENTS:
+- `ENABLE_EVAL_HOOKS=true` must be set in Vercel production env
+- Without it, `/api/eval/*` routes return 404
+- Redeploy after changing the env variable
+- Rate-limited even when enabled
+
+EVAL API ENDPOINTS (documented on page):
+
+POST /api/eval/conversations
+- Body: {"awb": "<sandbox-awb>", "tms_api_key": "<sandbox-tms-key>"}
+- Returns: {"conversation_id": "...", "chat_url": "/c/<token>", "messages": [{"text": "..."}]}
+- Rate-limited, 404 unless ENABLE_EVAL_HOOKS=true
+- `tms_api_key` never echoed in responses
+- `text` max 2000 chars
+
+POST /api/eval/conversations/[id]/messages
+- Body: {"text": "<customer reply>", "client_id": "<optional>"}
+- Returns: {"messages": [{"text": "bot reply"}]}
+- Only this turn's replies returned (not full history)
+- `client_id` accepted for duplicate-send replay/replay idempotency
+
+DEMO PRECONDITIONS:
+- Must have a sandbox AWB with an open NDR in the TMS
+- Tenant TMS API key must match the AWB
+- EVAL_EVAL_HOOKS=true in Vercel (for demo purposes)
+- No real WhatsApp/SMS credentials needed — tokenized chat links used
+
+DEMO FLOW VERIFIED:
+✅ Rules-first: one question per message, explicit yes before TMS write
+✅ Multilingual: English, Hindi, Tamil, Hinglish supported
+✅ STOP opt-out immediately opt-outs
+✅ Idempotency-Key based retry logic
+✅ TMS write-back only after clear confirmation
+✅ Ops trail shows same messages and shipment context
+✅ Eval hook requires ENABLE_EVAL_HOOKS=true + redeploy
+✅ API contract: start → conversation_id + messages; message → this turn's replies only
+
+TECHNICAL NOTES FROM PAGE:
+- "Use an AWB that has an open NDR in the TMS sandbox and its tenant API key"
+- "The app fetches the live NDR and creates/reloads the conversation"
+- "No mock data" — uses real TMS sandbox integration
+- "Requires ENABLE_EVAL_HOOKS=true" for full flow

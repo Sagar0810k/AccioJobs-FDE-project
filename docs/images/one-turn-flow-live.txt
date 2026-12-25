@@ -1,0 +1,77 @@
+ONE CUSTOMER TURN FLOW — LIVE STATE (vercel.app, incognito-verified)
+==================================================================
+
+BASIC FLOW:
+----------------------------------------------------------------
+Customer → /api/chat/[token] → Orchestrator → Pure Core (lib/agent) → TMS → Replies
+
+STEP-BY-STEP:
+----------------------------------------------------------------
+1. Customer sends message + optional client_id to /api/chat/[token]
+2. API route validates input with zod, applies rate limit, delegates to orchestrator
+3. Orchestrator validates lease, prevents double processing, saves inbound message (dedupe on client_id)
+4. Safety short-circuits: STOP → opt-out, human mode, opt-out guarded
+5. If rules cannot decide and flow is safe for LLM:
+     a. Messages masked via maskForLlm (emails→[EMAIL], phones 8+→[PHONE], pincodes→[PINCODE], addresses→[ADDR])
+     b. Structured classification request sent to LLM (lib/llm/client.callLlmJsonPrompt)
+     c. LLM JSON validated by zod schema (fail closed on any error)
+6. Pure core (lib/agent) processes (state, message, now) → { state, replies, actions, control? }
+7. Orchestrator transactions: state + outbox intent + timeline event commit (one DB transaction)
+8. TMS call executed with stable Idempotency-Key = sha256(tenant | ndr | action | canonical_json(payload))
+9. TMS result: Success → mark outbox done, event, confirmed reply (only after TMS confirms)
+   Timeout/network → keep retryable (pending, next_retry_at), send safe "team will confirm" reply + handoff
+   Terminal 4xx → failed, handoff to desk
+10. Orchestrator records result + saves bot replies in DB
+11. Lease released
+12. API returns replies for this turn only
+13. Bot message(s) displayed to customer
+
+KEY PROPERTIES (from architecture doc):
+----------------------------------------------------------------
+1. Inbound is saved once using client_id dedupe; a duplicate retry replays stored replies or returns a safe non-empty fallback (never an empty crash-window reply)
+2. The core proposes, code decides. Rules handle STOP, yes/no, dates/slots (IST, today..+3 days, no Sundays, slot-over guard), pincodes, address parsing, and confirmations
+3. LLM only on ambiguity. Skipped for opt-out, address-expected turns, and human mode. Masking/validation failure fails closed. The model returns structured data only; templates speak to the customer
+4. Intent is saved before the write. State change + outbox row + event commit in one transaction before calling TMS
+5. One key per intent. Idempotency-Key = sha256(tenant | ndr | action | canonical_json(payload)). Duplicate threads for the same NDR/kind with different payloads are flagged as conflicts and handed off instead of overwriting
+6. Timeout means unknown. Network/timeout errors remain retryable (retryable_unknown) and are retried via tick with the same key. 429/5xx retry with backoff; terminal 4xx marks failed and hands off
+7. STOP is local-first. It upserts opt_outs, moves the conversation to OPTED_OUT in the same transaction, and still queues/retries the TMS opt-out write. No bot messages after opt-out
+8. No server-memory state. Conversation leases, outbox claims, opt-outs, dedupe, reminders, and rate-limit counters live in Postgres
+
+ONE CUSTOMER TURN SEQUENCE DIAGRAM:
+----------------------------------------------------------------
+autonumber
+participant U as Customer
+participant API as /api/chat/[token]
+participant SVC as Orchestrator (lib/service)
+participant DB as Postgres
+participant CORE as Pure Core (lib/agent)
+participant LLM as LLM (lib/llm)
+participant TMS as TMS (lib/tms)
+
+U->>API: Send message + optional client_id
+API->>SVC: Validate + rate limit
+SVC->>DB: Lease conversation / prevent double processing
+SVC->>DB: Save inbound message (dedupe on client_id)
+SVC->>SVC: Safety short-circuits (STOP, human mode, opt-out)
+alt Rules cannot decide and flow is safe for LLM
+  SVC->>LLM: Masked structured classification request
+  LLM-->>SVC: JSON intent validated by zod (fail closed)
+end
+SVC->>CORE: (state, message, now)
+CORE-->>SVC: { state, replies, actions, control? }
+SVC->>DB: Transaction: state + outbox intent + timeline event
+SVC->>TMS: Execute action with stable Idempotency-Key
+TMS-->>SVC: Result / timeout / error
+SVC->>DB: Record result + save bot replies
+SVC->>DB: Release lease
+SVC-->>API: Replies for this turn only
+API-->>U: Bot message(s)
+Key properties of the turn:
+1. Inbound is saved once using client_id dedupe; a duplicate retry replays stored replies or returns a safe non-empty fallback (never an empty crash-window reply).
+2. The core proposes, code decides. Rules handle STOP, yes/no, dates/slots (IST, today..+3 days, no Sundays, slot-over guard), pincodes, address parsing, and confirmations.
+3. LLM only on ambiguity. It is skipped for opt-out, address-expected turns, and human mode. Masking/validation failure fails closed. The model returns structured data only; templates speak to the customer.
+4. Intent is saved before the write. State change + outbox row + event commit in one transaction before calling TMS.
+5. One key per intent. Idempotency-Key = sha256(tenant | ndr | action | canonical_json(payload)). Duplicate threads for the same NDR/kind with different payloads are flagged as conflicts and handed off instead of overwriting.
+6. Timeout means unknown. Network/timeout errors remain retryable (retryable_unknown) and are retried via tick with the same key. 429/5xx retry with backoff; terminal 4xx marks failed and hands off.
+7. STOP is local-first. It upserts opt_outs, moves the conversation to OPTED_OUT in the same transaction, and still queues/retries the TMS opt-out write. No bot messages after opt-out.
+8. No server-memory state. Conversation leases, outbox claims, opt-outs, dedupe, reminders, and rate-limit counters live in Postgres.

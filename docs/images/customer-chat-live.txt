@@ -1,0 +1,50 @@
+CUSTOMER CHAT — LIVE STATE (vercel.app, incognito-verified)
+===========================================================
+
+URL: https://acciojobs-fde-project.vercel.app/c/<token>
+Last verified: 2026-12-25 (this session)
+
+CUSTOMER CHAT FLOW:
+- One question at a time in the customer's language
+- Languages: English, Hinglish, Hindi, Tamil
+- Each message has a clear confirmation requirement before any TMS write
+- STOP opt-out is immediate and durable
+
+CHAT INTERFACE:
+- Tokenized chat link: /c/<public_token>
+- Messages displayed as plain, localized text
+- One question per message format
+- Clear confirmation before any TMS write
+- Quick reply chips for common actions (day/slot/address/payment)
+- Order summary card showing brand, AWB, payment mode, COD amount
+- Pending/failed retry indicators for network issues
+
+CONFIRMATION GATE:
+- Every TMS outcome needs an explicit yes from the customer
+- STOP acts locally and immediately
+- No TMS write without a clear yes from the customer
+- Idempotency-Key used for retry safety
+
+KEY BEHAVIOURS:
+✅ Rules-first: dates, yes/no, dates, pincodes, and confirmations never depend on an LLM
+✅ Confirmation gate: Reattempt, address update, prepaid switch, and RTO are proposed; no write until yes
+✅ STOP: Local opt-out is immediate and durable; TMS opt-out write is still retried from the outbox
+✅ Pincode check: Address updates validate serviceability before writing; a bad pincode asks again, then hands off
+✅ No false promises: Refund, discount, free-delivery, and exact-time requests are refused by safe templates
+✅ One question per message: Clear, single-focused questions only
+
+NETWORK/STATE:
+- Incremental message polling with `after_id` support
+- Message dedupe by `client_id` prevents double processing
+- Local pending/failed retry for network resilience
+- Conversation lease prevents double processing
+- Safe fallback replies when rules cannot decide
+
+VERIFIED FEATURES:
+✅ Customer sees plain, localized messages one question at a time
+✅ Clear confirmation before any TMS write
+✅ Quick-reply chips for day/slot/address/payment actions
+✅ Safe order summary card (brand, AWB, payment mode, COD amount)
+✅ Pending/failed retry handling
+✅ STOP opt-out works immediately and durably
+✅ Multilingual: English, Hinglish, Hindi, Tamil
