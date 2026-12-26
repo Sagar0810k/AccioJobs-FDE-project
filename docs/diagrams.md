@@ -12,7 +12,7 @@ Captured from `https://acciojobs-fde-project.vercel.app/` on 26 Dec 2026 in ligh
 | `customer-chat.png` | Customer chat confirmation gate (`/c/<token>`) |
 | `customer-chat-order.png`, `customer-chat-dark.png` | Handoff chat with quick replies (light + dark) |
 | `ops-login.png` | Ops sign-in card (named agent or shared password) |
-| `ops-queue.png`, `ops-analytics.png` | Queue metric cards, 7-day chart, outcome breakdown |
+| `ops-queue.png`, `ops-analytics.png` | Queue metric cards, date-range chart (7/30/90/All days), outcome breakdown |
 | `ops-queue-list.png`, `ops-console-dark.png` | Waiting-time banner, filter tabs, case rows (light + dark) |
 | `ops-detail.png`, `ops-takeover.png` | Case detail, masked shipment context, takeover + canned replies + AI summary card |
 | `demo-launcher.png`, `demo-launcher-form.png` | Demo launcher hero and sandbox AWB form |
@@ -145,7 +145,7 @@ graph TB
     Ops -->|Desk reply, actor recorded| Chat
     Ops -->|POST summary: masked messages, ai_summary event| LLM[Optional LLM]
     ORCH -->|AI summary env-gated| LLM
-    Timeline -->|metrics: contacted, resolved, rescued, handoff, tokens, cost| Metrics[Ops metrics + 7-day chart]
+    Timeline -->|metrics: contacted, resolved, rescued, handoff, tokens, cost| Metrics[Ops metrics + date-range chart]
 ```
 
 ### 6. System architecture (SVG source)

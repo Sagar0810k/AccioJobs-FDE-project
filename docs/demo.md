@@ -12,7 +12,7 @@ A 10–20 minute walkthrough of the live pilot, plus a 3-minute lightning path. 
 |---|---|
 | ![Conversation detail](images/ops-detail.png) | ![Takeover](images/ops-takeover.png) |
 
-| Queue + waiting-time alerts | Analytics (7-day + outcomes) |
+| Queue + waiting-time alerts | Analytics (date-range chart + outcomes) |
 |---|---|
 | ![Queue list](images/ops-queue-list.png) | ![Analytics](images/ops-analytics.png) |
 

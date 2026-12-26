@@ -38,8 +38,8 @@ METRIC CARDS (Top of page, above the queue):
   - Opted out: 0
   - Other: 3
 
-7-DAY DAILY COUNTS BAR CHART:
-- UTC dates: 12-19 through 12-25 (last 7 days)
+DAILY COUNTS BAR CHART (range buttons: 7 days / 30 days / 90 days / All; default 7 days):
+- UTC dates: 12-20 through 12-26 in the default 7-day view (API returns all days since first contact, at least 90)
 - Three metrics shown per day: Contacted, Resolved, Rescued
 - Visual bar chart with color-coded tokens
 
@@ -75,7 +75,7 @@ KEY FEATURES VERIFIED:
 API ENDPOINTS USED:
 - GET /api/ops/conversations — queue data with filters/pagination
 - GET /api/ops/conversations/[id] — case detail with messages, events, masked shipment info
-- GET /api/ops/metrics — contacted, resolved, rescued, handoff, rescue rate, avg resolution, 7-day daily counts, outcomes, token/cost metrics
+- GET /api/ops/metrics — contacted, resolved, rescued, handoff, rescue rate, avg resolution, daily counts for the selected range (7/30/90/All), outcomes, token/cost metrics
 - POST /api/ops/auth/login — shared password or named agent login → bearer token
 - POST /api/ops/auth/logout — delete current ops session
 - GET /api/ops/auth/me — current actor info

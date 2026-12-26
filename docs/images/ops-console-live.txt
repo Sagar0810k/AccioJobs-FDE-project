@@ -38,7 +38,7 @@ METRIC CARDS (Top of page):
   - Closed: 0
   - Opted out: 0
   - Other: 3
-- 7-day daily counts bar chart (UTC dates 12-19 through 12-25 for Contacted/Resolved/Rescued)
+- Daily counts bar chart with date-range buttons (7 days / 30 days / 90 days / All; default 7 days; 12-20 through 12-26 in the 7-day view) for Contacted/Resolved/Rescued
 
 OPS AUTH CARD:
 - Username field + Password field

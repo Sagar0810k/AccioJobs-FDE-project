@@ -32,7 +32,7 @@
 | Fail-closed safety | Missing/invalid encryption key, masking failure, invalid model output, or missing schema validation fails safely (no model call / no write). |
 | STOP | Local opt-out is immediate and durable; TMS opt-out write is still retried from the outbox. |
 | Pincode check | Address updates validate serviceability before writing; a bad pincode asks again, then hands off. |
-| Ops console | Needs-human queue first (search + waiting-time alert badges/banner), state/reason/language, messages + events timeline, takeover/release, localized canned replies, env-gated AI summary card, richer analytics (rescue rate, avg resolution, 7-day counts, outcomes), token/cost metrics. |
+| Ops console | Needs-human queue first (search + waiting-time alert badges/banner), state/reason/language, messages + events timeline, takeover/release, localized canned replies, env-gated AI summary card, richer analytics (rescue rate, avg resolution, chart with 7/30/90/All date ranges, outcomes), token/cost metrics. |
 | Ops auth | Named agent accounts (`ops_users`/`ops_sessions`, scrypt, 12h bearer sessions) with shared `OPS_PASSWORD` fallback; DB-backed login lockout per username + hashed IP; actor recorded on desk actions. |
 | Chat UX | Incremental message polling (`after_id`), localized quick-reply chips, safe order summary, pending/failed retry, client_id dedupe. |
 | Shared rate limits | DB-backed `take_rate_limit` buckets used by chat, eval and login routes; hashed keys; fails closed with 503. |
@@ -94,7 +94,7 @@ The customer sees plain, localized messages, one question at a time, with a clea
 |---|---|
 | ![Ops login](docs/images/ops-login.png) | ![Ops queue metrics](docs/images/ops-queue.png) |
 
-![Ops analytics: 7-day chart and outcomes](docs/images/ops-analytics.png)
+![Ops analytics: chart with 7/30/90/All date ranges and outcomes](docs/images/ops-analytics.png)
 
 | Queue, waiting-time banner and rows | Console dark mode |
 |---|---|
@@ -264,7 +264,7 @@ The script idempotently installs `pg_cron`/`pg_net`, stores `CRON_SECRET` in Sup
 | `POST /api/ops/conversations/[id]/messages` | Ops auth | Human desk reply (requires takeover); actor recorded |
 | `POST /api/ops/conversations/[id]/takeover` / `release` | Ops auth | Switch bot ↔ human mode |
 | `POST /api/ops/conversations/[id]/summary` | Ops auth + `ENABLE_AI_SUMMARY=true` | Masked, schema-checked LLM summary stored as an event (404 when off, 503 if LLM unavailable) |
-| `GET /api/ops/metrics` | Ops auth | Contacted, resolved, rescued, handoff, rescue rate, avg resolution, 7-day daily counts, outcomes, token/cost metrics |
+| `GET /api/ops/metrics` | Ops auth | Contacted, resolved, rescued, handoff, rescue rate, avg resolution, daily counts for the chart (all days since first contact, at least 90; UI defaults to 7), outcomes, token/cost metrics |
 | `GET`/`POST /api/webhooks/whatsapp` | Env-gated + Meta HMAC signature | Webhook verify handshake / inbound text → phone-hash conversation mapping → orchestrator → Cloud API reply |
 | `POST /api/webhooks/telegram` | Env-gated (`TELEGRAM_BOT_TOKEN` + `TELEGRAM_WEBHOOK_SECRET`) + timing-safe `x-telegram-bot-api-secret-token` | `/start <public_token>` links a private chat (`telegram_links`); inbound text → orchestrator → Bot API reply; dedupes `tg:<update_id>`; 404 when env vars unset |
 | `GET /api/pincode` | Ops auth | Validate 6-digit pincode → `{ ok, serviceable, pincode }` against the pilot serviceability list (400 invalid, 401 unauthenticated) |
@@ -353,7 +353,7 @@ We exceeded the minimum pilot requirements in these areas:
 - **Canned replies**: safe en/hi/ta replies in `lib/ops/canned-replies.ts`; click-to-fill chips in `/ops/[id]`; desk messages record actor
 - **Waiting-time alerts**: `now`-driven (`lib/ops/waiting-alerts.ts`); warn ≥30m, urgent ≥2h, needs-human only; banner + row badges in `/ops` queue
 - **AI summary**: env-gated (`ENABLE_AI_SUMMARY=true` + `LLM_*`); masked messages only, strict zod schema (`OpsSummarySchema`), promise guard, usage logged via `logLlmUsage`, stored as `ai_summary` event; 404 when disabled, 503 when LLM unavailable
-- **Metric cards + 7-day bars + outcomes breakdown** (rescue rate, handoff rate, avg resolution, contacted/resolved/rescued counts per UTC day)
+- **Metric cards + date-range bars (7/30/90/All days) + outcomes breakdown** (rescue rate, handoff rate, avg resolution, contacted/resolved/rescued counts per UTC day)
 
 **Code quality & reliability**
 - **`ErrorBoundary` deleted** — unused component removed
