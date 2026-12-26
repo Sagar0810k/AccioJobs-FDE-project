@@ -48,13 +48,14 @@ export async function runTick(options?: TickOptions): Promise<TickResult> {
   let client: TmsClient | null = options?.tmsClient ?? null;
 
   if (tenantId && (apiKey || client)) {
+    // A TMS outage must not stop the outbox and reminders below.
     sync = await runSyncRuntime({
       perPage: options?.perPage ?? 50,
       maxPages: options?.maxPages ?? 2,
       apiKey: apiKey ?? undefined,
       tenantId,
       tmsClient: client ?? undefined,
-    });
+    }).catch(() => sync);
     if (!client) {
       client = createTmsClient({
         baseUrl: env.TMS_BASE_URL,

@@ -87,5 +87,7 @@ export async function processTelegramUpdate(
     clientId,
     now: input.now,
   });
+  // Throwing makes the webhook answer 500, so Telegram redelivers.
+  if (result.busy && !result.ok) throw new Error("busy");
   return result.ok ? send(result.replies) : { replies: [] };
 }

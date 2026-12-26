@@ -103,7 +103,7 @@ describe("authorizeOpsRequest", () => {
     getEnv.mockReturnValue({ OPS_PASSWORD: "shared-secret" });
   });
 
-  it("accepts the shared ops password without touching the database", async () => {
+  it("accepts the shared ops password after checking the lockout", async () => {
     const { db, query } = makeDb();
     const res = await authorizeOpsRequest(
       db,
@@ -115,7 +115,7 @@ describe("authorizeOpsRequest", () => {
       expect(res.actor.kind).toBe("shared");
       expect(res.actor.username).toBe("shared");
     }
-    expect(query).not.toHaveBeenCalled();
+    expect(query).toHaveBeenCalledTimes(1);
   });
 
   it("accepts a named agent bearer token and hashes the token before lookup", async () => {
@@ -164,7 +164,8 @@ describe("authorizeOpsRequest", () => {
       NOW,
     );
     expect(res.ok).toBe(false);
-    expect(query).toHaveBeenCalledTimes(1);
+    // session lookup, lockout check, failed attempt recorded
+    expect(query).toHaveBeenCalledTimes(3);
   });
 });
 

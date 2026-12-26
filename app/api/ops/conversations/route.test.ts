@@ -23,7 +23,7 @@ describe("GET /api/ops/conversations", () => {
     getPool.mockReset();
     listConversationSummaries.mockReset();
     getEnv.mockReturnValue({ OPS_PASSWORD: "pw" });
-    getPool.mockReturnValue({} as unknown);
+    getPool.mockReturnValue({ query: vi.fn().mockResolvedValue({ rows: [] }) } as unknown);
   });
 
   it("returns 401 without auth", async () => {
@@ -40,6 +40,6 @@ describe("GET /api/ops/conversations", () => {
     expect(body.ok).toBe(true);
     expect(body.items[0].awb).toBe("A1");
     expect(body.next_cursor).toBeNull();
-    expect(listConversationSummaries).toHaveBeenCalledWith({}, { state: "HANDOFF", mode: null, limit: 10, cursor: null });
+    expect(listConversationSummaries).toHaveBeenCalledWith(expect.anything(), { state: "HANDOFF", mode: null, limit: 10, cursor: null });
   });
 });

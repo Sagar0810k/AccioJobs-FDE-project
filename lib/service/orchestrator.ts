@@ -9,6 +9,7 @@ import {
 } from "@/lib/agent/engine";
 import type { Language } from "@/lib/agent/language";
 import { t } from "@/lib/agent/templates";
+import { detectOptOut } from "@/lib/agent/parse";
 import {
   acquireConversationLease,
   appendEvent,
@@ -289,33 +290,45 @@ export async function handleInboundMessage(input: HandleInboundInput): Promise<H
   const conv = await resolveConversation(db, input);
   if (!conv) return { ok: false, replies: [], error: "conversation_not_found" };
 
-  // Lease before any write. If an agent has taken over (locked_until in future),
-  // still save the inbound message so the agent can see it later, but don't
-  // send bot replies (return busy so the WhatsApp side knows not to expect a reply).
-  const leased = await acquireConversationLease(db, {
-    conversationId: conv.id,
-    now: input.now,
-    leaseMs: input.leaseMs,
-  });
-  const leaseFailed = !leased;
-  if (leaseFailed) {
-    // Still insert the inbound message so the agent’s conversation history
-    // includes it, but return "busy" so the WhatsApp webhook doesn’t expect a reply.
-    await insertMessage(db, {
+  // Lease before any write. If another request is mid-turn, wait briefly for it.
+  let leased = await acquireConversationLease(db, { conversationId: conv.id, now: input.now, leaseMs: input.leaseMs });
+  const optOut = detectOptOut(input.message);
+  for (let i = 1; !leased && !optOut && conv.mode !== "human" && i <= 10; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    leased = await acquireConversationLease(db, {
+      conversationId: conv.id,
+      now: new Date(input.now.getTime() + i * 500),
+      leaseMs: input.leaseMs,
+    });
+  }
+  if (!leased) {
+    const current = (await getConversationById(db, conv.id)) ?? conv;
+    // Still locked by the bot: save nothing, so the sender's retry is processed normally.
+    if (!optOut && current.mode !== "human") {
+      return { ok: false, busy: true, conversationId: conv.id, state: current.state, replies: [] };
+    }
+    const inbound = await insertMessage(db, {
       conversationId: conv.id,
       sender: "customer",
       body: input.message,
       clientId: input.clientId ?? null,
       meta: input.clientId ? { client_id: input.clientId } : null,
     });
-    return {
-      ok: true,
-      conversationId: conv.id,
-      state: conv.state,
-      replies: [],
-      busy: true,
-      deduped: false,
-    };
+    // An agent has the chat: the message is delivered to them. STOP still takes effect now.
+    if (!optOut || !inbound.inserted) {
+      return { ok: true, conversationId: conv.id, state: current.state, replies: [] };
+    }
+    const shipment = await loadShipmentContext(db, current);
+    const replies = [safeOptOutReply(asLanguage(current.language))];
+    await withTx(db, async (tx) => {
+      if (current.tenant_id && shipment?.phone_hash) {
+        await upsertOptOut(tx, { tenantId: current.tenant_id, phoneHash: shipment.phone_hash });
+      }
+      await planAndInsertAction(tx, current, { kind: "opt_out" }); // the tick sends it to the TMS
+      await updateConversationState(tx, { conversationId: conv.id, state: "OPTED_OUT", lastInboundAt: input.now });
+      await insertOutboundMessages(tx, { conversationId: conv.id, replies, meta: { kind: "opt_out" } });
+    });
+    return { ok: true, conversationId: conv.id, state: "OPTED_OUT", replies };
   }
 
   try {

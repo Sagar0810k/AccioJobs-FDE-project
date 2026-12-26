@@ -1,4 +1,5 @@
-﻿import type { Pool } from "pg";
+﻿import { istDateISO } from "@/lib/agent/date";
+import type { Pool } from "pg";
 
 type DbQueryer = Pick<Pool, "query">;
 
@@ -394,22 +395,22 @@ export async function getOpsMetrics(db: DbQueryer, now: Date = new Date()): Prom
     `with days as (
        -- every day since the first contact, and at least 90, so the UI can slice any range
        select generate_series(
-         least($1::date - 89, (select min(contacted_at)::date from conversations)),
+         least($1::date - 89, (select min(contacted_at at time zone 'Asia/Kolkata')::date from conversations)),
          $1::date,
          interval '1 day'
        )::date as day
      )
      select
        to_char(d.day, 'YYYY-MM-DD') as date,
-       count(c.id) filter (where c.contacted_at::date = d.day) as contacted,
-       count(c.id) filter (where c.resolved_at::date = d.day) as resolved,
-       count(c.id) filter (where c.resolved_at::date = d.day and c.state = 'DONE') as rescued
+       count(c.id) filter (where (c.contacted_at at time zone 'Asia/Kolkata')::date = d.day) as contacted,
+       count(c.id) filter (where (c.resolved_at at time zone 'Asia/Kolkata')::date = d.day) as resolved,
+       count(c.id) filter (where (c.resolved_at at time zone 'Asia/Kolkata')::date = d.day and c.state = 'DONE') as rescued
      from days d
      left join conversations c
-       on c.contacted_at::date = d.day or c.resolved_at::date = d.day
+       on (c.contacted_at at time zone 'Asia/Kolkata')::date = d.day or (c.resolved_at at time zone 'Asia/Kolkata')::date = d.day
      group by d.day
      order by d.day asc`,
-    [now.toISOString().slice(0, 10)],
+    [istDateISO(now)],
   );
 
   const total = toNum(c?.total_conversations);

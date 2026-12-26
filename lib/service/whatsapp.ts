@@ -45,7 +45,7 @@ export async function findConversationForPhone(
      join shipments s on s.tenant_id = c.tenant_id and s.awb = c.awb
      where s.phone_hash = any($1::text[])
        and c.state not in ('CLOSED', 'OPTED_OUT')
-     order by c.last_inbound_at desc nulls last, c.id desc
+     order by (c.state = 'DONE'), greatest(c.contacted_at, c.last_inbound_at) desc, c.id desc
      limit 1`,
     [hashes],
   );
@@ -56,6 +56,7 @@ export type WhatsAppInboundResult = {
   processed: number;
   skipped: number;
   replied: number;
+  busy?: number;
 };
 
 /**
@@ -78,6 +79,7 @@ export async function processWhatsAppInbound(
   let processed = 0;
   let skipped = 0;
   let replied = 0;
+  let busy = 0;
 
   for (const m of messages) {
     if (m.phoneNumberId && m.phoneNumberId !== input.config.phoneNumberId) {
@@ -109,6 +111,7 @@ export async function processWhatsAppInbound(
       now: input.now,
     });
     if (!result.ok) {
+      if (result.busy) busy += 1;
       skipped += 1;
       continue;
     }
@@ -124,5 +127,5 @@ export async function processWhatsAppInbound(
     }
   }
 
-  return { processed, skipped, replied };
+  return { processed, skipped, replied, ...(busy ? { busy } : {}) };
 }

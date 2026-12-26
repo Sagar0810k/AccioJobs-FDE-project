@@ -156,7 +156,7 @@ describe("processWhatsAppInbound", () => {
       config: CONFIG,
       fetchFn: fetchFn as unknown as typeof fetch,
     });
-    expect(result).toEqual({ processed: 0, skipped: 1, replied: 0 });
+    expect(result).toEqual({ processed: 0, skipped: 1, replied: 0, busy: 1 });
     expect(fetchFn).not.toHaveBeenCalled();
   });
 

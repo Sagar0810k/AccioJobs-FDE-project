@@ -1,0 +1,104 @@
+import { randomUUID } from "node:crypto";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { handleMessage } from "@/lib/agent/engine";
+import { getPool } from "@/lib/db";
+import { resetEnvCacheForTests } from "@/lib/env";
+import { authorizeOpsRequest } from "@/lib/ops-auth-db";
+import { hmacSha256, encryptJson } from "@/lib/security";
+import { handleInboundMessage } from "./orchestrator";
+import { releaseConversation, sendDeskMessage, takeoverConversation } from "./ops-actions";
+import { findConversationForPhone } from "./whatsapp";
+
+const now = new Date("2026-12-26T05:00:00Z");
+
+describe("confirm step", () => {
+  it.each(["not sure", "not ok", "don't confirm", "don’t confirm", "is this ok?"])("%s is not a yes", (message) => {
+    const r = handleMessage({
+      state: { state: "AWAIT_CONFIRM", language: "en", attempts: 0, context: { actionType: "rto" } },
+      message,
+      now,
+    });
+    expect(r.actions.filter((a) => a.kind === "rto")).toEqual([]);
+  });
+});
+
+describe.skipIf(!process.env.DATABASE_URL)("bug fixes (database)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    resetEnvCacheForTests();
+  });
+
+  async function seed(state = "AWAIT_INTENT", opts: { phone?: string; lastInboundAt?: string; tenantId?: string } = {}) {
+    const db = getPool();
+    const id = randomUUID();
+    const tenantId = opts.tenantId ?? `t_${id}`;
+    const phone = opts.phone ?? `+91${Math.floor(6e9 + Math.random() * 3e9)}`;
+    await db.query("insert into tenants (id, key_encrypted) values ($1,'x') on conflict do nothing", [tenantId]);
+    await db.query(
+      "insert into shipments (tenant_id, awb, ndr_id, phone_hash, customer_encrypted) values ($1,$2,$2,$3,$4)",
+      [tenantId, id, hmacSha256(phone), encryptJson({ phone })],
+    );
+    const conv = await db.query<{ id: string }>(
+      "insert into conversations (public_token, tenant_id, awb, ndr_id, state, last_inbound_at) values ($1,$2,$1,$1,$3,$4) returning id",
+      [id, tenantId, state, opts.lastInboundAt ?? null],
+    );
+    return { db, id: conv.rows[0]!.id, token: id, tenantId, phone };
+  }
+
+  it("records STOP while an agent holds the conversation", async () => {
+    const c = await seed();
+    await takeoverConversation(c.db, { conversationId: c.id, now });
+    const res = await handleInboundMessage({ db: c.db, conversationId: c.id, message: "STOP", clientId: "s", now });
+    expect(res).toMatchObject({ ok: true, state: "OPTED_OUT" });
+    const opted = await c.db.query("select 1 from opt_outs where tenant_id = $1", [c.tenantId]);
+    expect(opted.rowCount).toBe(1);
+  });
+
+  it("does not save a message it cannot process yet, so a retry works", async () => {
+    const c = await seed();
+    await c.db.query("update conversations set locked_until = $2 where id = $1", [c.id, new Date(now.getTime() + 60_000)]);
+    const res = await handleInboundMessage({ db: c.db, conversationId: c.id, message: "tomorrow", clientId: "m", now });
+    expect(res).toMatchObject({ ok: false, busy: true });
+    const saved = await c.db.query("select 1 from messages where conversation_id = $1", [c.id]);
+    expect(saved.rowCount).toBe(0);
+  }, 20_000);
+
+  it("routes WhatsApp to the open conversation, not a finished one", async () => {
+    const old = await seed("DONE", { lastInboundAt: "2026-12-01" });
+    await seed("AWAIT_INTENT", { phone: old.phone, tenantId: `t2_${randomUUID()}` });
+    const hit = await findConversationForPhone(old.db, [hmacSha256(old.phone)]);
+    expect(hit?.public_token).not.toBe(old.token);
+  });
+
+  it.each(["DONE", "OPTED_OUT"])("release keeps a %s conversation finished", async (state) => {
+    const c = await seed(state);
+    const res = await releaseConversation(c.db, { conversationId: c.id, now });
+    expect(res.state).toBe(state);
+  });
+
+  it("locks out password guessing on the ops APIs", async () => {
+    vi.stubEnv("OPS_PASSWORD", "right-password");
+    resetEnvCacheForTests();
+    const ip = randomUUID();
+    const attempt = (password: string) =>
+      authorizeOpsRequest(
+        getPool(),
+        new Request("http://x", { headers: { "x-ops-password": password, "x-forwarded-for": ip } }),
+        new Date(),
+      );
+    expect((await attempt("right-password")).ok).toBe(true);
+    for (let i = 0; i < 30; i++) await attempt(`wrong${i}`);
+    expect((await attempt("right-password")).ok).toBe(false);
+  });
+
+  it("sends an agent reply to the customer's WhatsApp number", async () => {
+    vi.stubEnv("WHATSAPP_ACCESS_TOKEN", "a");
+    vi.stubEnv("WHATSAPP_PHONE_NUMBER_ID", "p");
+    const fetchFn = vi.fn(async (_url: string, _init: RequestInit) => new Response("{}"));
+    vi.stubGlobal("fetch", fetchFn);
+    const c = await seed();
+    await sendDeskMessage(c.db, { conversationId: c.id, text: "hello", now });
+    expect(JSON.parse(String(fetchFn.mock.calls[0]?.[1].body)).to).toBe(c.phone.slice(1));
+  });
+});

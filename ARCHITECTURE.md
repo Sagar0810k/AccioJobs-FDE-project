@@ -144,10 +144,15 @@ erDiagram
   }
 
   SHIPMENTS {
-    text tenant_id PK_FK
-    text awb PK
+    text tenant_id PK_FK references tenants(id)
+    text awb
     text ndr_id
     text reason_code
+    text brand
+    int attempt_no
+    text payment_mode
+    int cod_amount
+    text city
     text pincode
     text phone_hash
     text customer_encrypted
@@ -159,11 +164,18 @@ erDiagram
     text tenant_id
     text awb
     text ndr_id
-    text state
-    text mode
-    jsonb context
-    int attempts
-    timestamptz locked_until
+    text language
+    state text not null
+    mode text not null default 'bot'   -- bot | human
+    jsonb context                       -- slots collected so far
+    int attempts default 0              -- failed understandings
+    handoff_reason text
+    reminded_at timestamptz
+    last_inbound_at timestamptz
+    contacted_at timestamptz default now()
+    resolved_at timestamptz
+    locked_until timestamptz
+    unique (tenant_id, ndr_id)
   }
 
   MESSAGES {
@@ -179,20 +191,26 @@ erDiagram
     bigserial id PK
     text tenant_id
     text ndr_id
-    text action
-    text payload
+    text awb
+    uuid conversation_id
+    kind text not null                  -- outcome | opt_out
+    action text not null                -- reattempt | address | prepaid | rto | opt_out
+    jsonb payload not null
     text idempotency_key UK
-    text status
-    int tries
+    status text not null default 'pending'   -- pending | done | failed
+    int tries default 0
+    last_error text
+    created_at timestamptz default now()
+    unique (tenant_id, ndr_id, kind)     -- one outcome per NDR
   }
 
   EVENTS {
     bigserial id PK
     text tenant_id
     text awb
-    uuid conversation_id
     text type
     jsonb detail
+    timestamptz created_at default now()
   }
 
   TELEGRAM_LINKS {

@@ -27,6 +27,9 @@ export async function POST(
     if (!result.ok && result.error === "not_found") {
       return NextResponse.json({ ok: false, error: "not_found" }, { status: 404 });
     }
+    if (!result.ok && result.error === "already_taken") {
+      return NextResponse.json({ ok: false, error: "already_taken" }, { status: 409 });
+    }
     if (!result.ok) {
       return NextResponse.json({ ok: false, error: "internal_error" }, { status: 500 });
     }

@@ -63,7 +63,8 @@ export async function POST(request: Request) {
         phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID,
       },
     });
-    return NextResponse.json({ ok: true, ...result });
+    // A non-2xx makes Meta redeliver; messages already processed are deduped.
+    return NextResponse.json({ ok: !result.busy, ...result }, { status: result.busy ? 503 : 200 });
   } catch {
     return NextResponse.json({ ok: false, error: "internal_error" }, { status: 500 });
   }

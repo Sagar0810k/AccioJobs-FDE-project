@@ -1,5 +1,7 @@
 ﻿import type { Pool } from "pg";
 import { appendEvent, getConversationById, insertMessage } from "./conversation-repo";
+import { decryptJson } from "@/lib/security";
+import { sendTelegramText } from "@/lib/telegram";
 import { loadWhatsAppConfigFromEnv, sendWhatsAppText } from "@/lib/whatsapp/client";
 
 type Db = Pool;
@@ -35,7 +37,7 @@ export async function takeoverConversation(
     // Conversation is already taken/locked by another agent.
     const updated = await getConversationById(db, input.conversationId);
     return {
-      ok: true,
+      ok: false,
       state: updated?.state ?? conv.state,
       mode: updated?.mode ?? conv.mode,
       error: "already_taken",
@@ -61,7 +63,7 @@ export async function releaseConversation(
 
   // Reset state to AWAIT_INTENT so the bot can resume handling the customer.
   // Preserve existing handoffReason only if there's a genuine reason to keep handoff.
-  const newState = "AWAIT_INTENT";
+  const newState = ["DONE", "CLOSED", "OPTED_OUT"].includes(conv.state) ? conv.state : "AWAIT_INTENT";
   await db.query(
     `update conversations set mode = 'bot', state = $2, locked_until = null where id = $1`,
     [input.conversationId, newState],
@@ -114,20 +116,26 @@ export async function sendDeskMessage(
     detail: { message_id: inserted.row.id, ...actorDetail(input.actor) },
   });
 
-  // Best-effort: also push the desk message to WhatsApp so the customer sees it.
-  // If WhatsApp config is absent the DB record is the source of truth.
+  // Best-effort push to the customer's channels; the DB record is the source of truth.
   try {
     const cfg = loadWhatsAppConfigFromEnv(process.env);
     if (cfg) {
-      // Resolve recipient phone from the conversation's shipment phone_hash.
-      // For pilot we use a placeholder; full integration maps phone_hash → shipment → whatsapp.
-      const to = "" as string;
-      await sendWhatsAppText({ to, text, config: cfg }).catch(() => {
-        // silently ignore – the DB record is the source of truth
-      });
+      const res = await db.query<{ customer_encrypted: string | null }>(
+        "select customer_encrypted from shipments where tenant_id = $1 and awb = $2",
+        [conv.tenant_id, conv.awb],
+      );
+      const encrypted = res.rows[0]?.customer_encrypted;
+      const digits = encrypted ? (decryptJson<{ phone?: string }>(encrypted).phone ?? "").replace(/\D/g, "") : "";
+      // ponytail: assumes Indian numbers when there is no country code.
+      if (digits) await sendWhatsAppText({ to: digits.length === 10 ? `91${digits}` : digits, text, config: cfg });
     }
+    const links = await db.query<{ chat_id: string }>(
+      "select chat_id from telegram_links where conversation_id = $1",
+      [conv.id],
+    );
+    for (const link of links.rows) await sendTelegramText(link.chat_id, text);
   } catch {
-    // best-effort only; failure does not invalidate the desk reply.
+    // failure does not invalidate the desk reply
   }
 
   return {

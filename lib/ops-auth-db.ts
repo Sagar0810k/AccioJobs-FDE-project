@@ -52,13 +52,20 @@ export async function authorizeOpsRequest(
   request: Request,
   now: Date = new Date(),
 ): Promise<OpsAuthResult> {
-  if (isOpsAuthorized(request)) {
-    return { ok: true, actor: sharedActor() };
-  }
+  if (!request.headers.get("x-ops-password") && !request.headers.get("authorization")) return { ok: false };
+  const shared = isOpsAuthorized(request);
   const token = extractBearerToken(request);
-  if (!token) return { ok: false };
-  const actor = await getSessionActor(db, token, now);
-  return actor ? { ok: true, actor } : { ok: false };
+  if (!shared && token) {
+    const actor = await getSessionActor(db, token, now);
+    if (actor) return { ok: true, actor };
+  }
+  // Same lockout as the login form, counted per IP, so the password can't be guessed here.
+  const ipHash = hashClientIp(request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown");
+  const key = `api:${ipHash}`;
+  if ((await checkLockout(db, key, ipHash, now)).locked) return { ok: false };
+  if (shared) return { ok: true, actor: sharedActor() };
+  await recordAttempt(db, { username: key, ipHash, success: false, now });
+  return { ok: false };
 }
 
 export async function getSessionActor(

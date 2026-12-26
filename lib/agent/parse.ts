@@ -21,6 +21,8 @@ export function detectYesNo(text: string): YesNo | null {
   const t = norm(text);
   // Check no first for phrases like "not now"? but keep simple.
   if (hasAny(t, [/\b(no|nahi|nah|nope)\b/i, /नहीं/, /இல்லை/])) return "no";
+  // A question or a hedge ("not sure", "don't confirm") is never consent.
+  if (/\?\s*$|\b(not|don['’]?t|do not|wait)\b/.test(t)) return null;
   if (hasAny(t, [/\b(yes|haan|han|ha|sahi|theek|ok|okay|sure|confirm)\b/i, /हाँ/, /सही/, /ठीक/, /ஆம்/, /ஆமாம்/, /சரி/])) return "yes";
   return null;
 }
