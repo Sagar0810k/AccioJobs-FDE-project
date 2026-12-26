@@ -51,7 +51,7 @@ import { logLlmUsage } from "@/lib/llm/usage";
 type Db = Pool;
 
 /** A customer is waiting: fail fast and let the outbox retry. */
-const CHAT_TMS_LIMITS = { timeoutMs: 4000, maxRetries: 1 };
+const CHAT_TMS_LIMITS = { timeoutMs: 4000, maxRetries: 3 };
 type DbQueryer = Pick<Pool, "query"> | Pick<PoolClient, "query">;
 
 async function withTx<T>(db: Db, fn: (client: PoolClient) => Promise<T>): Promise<T> {

@@ -197,10 +197,12 @@ erDiagram
     action text not null                -- reattempt | address | prepaid | rto | opt_out
     jsonb payload not null
     text idempotency_key UK
-    status text not null default 'pending'   -- pending | done | failed
+    status text not null default 'pending'   -- pending | processing | done | failed
     int tries default 0
     last_error text
     created_at timestamptz default now()
+    processing_at timestamptz            -- when row entered processing state
+    claimed_at timestamptz               -- when claimed by tick
     unique (tenant_id, ndr_id, kind)     -- one outcome per NDR
   }
 
@@ -231,17 +233,18 @@ Protection at rest:
 
 ## Idempotency and Write-Back
 
-1. **Confirm gate:** the pure core returns no write action until a clear yes. Address updates also require a bound serviceable pincode check.
-2. **Save intent:** inside a transaction, insert the outbox row (`pending`) with a deterministic key and update conversation state/timeline. A savepoint protects the outer transaction on unique-conflict.
-3. **Execute:** try the TMS call. Success → mark outbox `done`, event, confirmed reply (only after TMS confirms). Timeout/network → keep retryable (`pending`, `next_retry_at`) and send a safe "team will confirm" reply + handoff to the desk. Terminal 4xx → `failed`, handoff.
-4. **Retry:** tick reclaims stale `processing` rows after 120s, and retries due `pending` rows with the same key. A second different outcome for the same NDR/kind is rejected by DB uniqueness and handed off as `conflicting_outcome`.
+1. **First contact:** record initial contact timestamp (`contacted_at`) and trigger first tick.
+2. **Confirm gate:** the pure core returns no write action until a clear yes. Address updates also require a bound serviceable pincode check.
+3. **Save intent:** inside a transaction, insert the outbox row (`pending`) with a deterministic key and update conversation state/timeline. A savepoint protects the outer transaction on unique-conflict.
+4. **Execute:** try the TMS call. Success → mark outbox `done`, event, confirmed reply (only after TMS confirms). Timeout/network → keep retryable (`pending`, `next_retry_at`) and send a safe "team will confirm" reply + handoff to the desk. Terminal 4xx → `failed`, handoff.
+5. **Retry:** tick reclaims stale `processing` rows after 120s, and retries due `pending` rows with the same key. A second different outcome for the same NDR/kind is rejected by DB uniqueness and handed off as `conflicting_outcome`.
 5. **Audit:** `events` / `messages` expose the action, key prefix, attempts, and TMS outcome to the ops timeline.
 
 ## Failure and Recovery Expectations
 
 | Failure | Expected behavior |
 |---|---|
-| TMS write succeeds but response is lost | Retry with the same idempotency key → one booking |
+| TMS write succeeds but response is lost | Retry with the same idempotency key → one booking; chat: max 3 attempts total, eval: max 2 attempts then 404 |
 | Process dies mid-write | Stale `processing` row is reclaimed by tick and retried with the same key |
 | Duplicate user sends | Conversation lease + `client_id` dedupe prevent double processing; duplicate retry replays replies |
 | Crash between inbound save and reply save | Dedupe path returns a safe non-empty reply (or opt-out notice) |

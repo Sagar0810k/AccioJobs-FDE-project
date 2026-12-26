@@ -26,7 +26,7 @@
 | Feature | What the user sees |
 |---|---|
 | Rules first, model second | Dates, yes/no, STOP, pincodes, and confirmations never depend on an LLM. The model is optional and only handles ambiguity. |
-| Confirmation gate | Reattempt, address update, prepaid switch, and RTO are proposed first; no write until yes. |
+| Confirmation gate | Reattempt, address update, prepaid switch, and RTO are proposed first; no write until yes. Cancel now works for any NDR reason; prepaid works for any COD order. |
 | Idempotent outbox | One intent → one key. Retries after timeouts or crashes use the same key, preventing double bookings. |
 | Tenant-safe | Stored tenant TMS keys are encrypted; outbox drain resolves each row's own tenant client and never borrows another tenant's key. |
 | Fail-closed safety | Missing/invalid encryption key, masking failure, invalid model output, or missing schema validation fails safely (no model call / no write). |
@@ -181,7 +181,7 @@ Never commit `.env.local` or paste real secrets into docs/issues. Generate `CRON
 
 | What | How |
 |---|---|
-| Ops console | Open `/ops`; sign in with a named agent from `OPS_AGENT_USERS`, or leave username empty and enter the shared `OPS_PASSWORD` configured for the deployment (shared privately with reviewers, not stored in the repo) |
+| Ops console | Open `/ops`; sign in with a named agent from `OPS_AGENT_USERS` (reviewers: use `reviewer:reviewer123` sent privately), or leave username blank and enter the shared `OPS_PASSWORD` configured for the deployment (shared privately with reviewers, not stored in the repo) |
 | Demo launcher | Open `/demo` |
 | Health | Open `/api/health` |
 | Customer chat | Open a conversation's `/c/<public_token>` link |
@@ -251,7 +251,7 @@ The script idempotently installs `pg_cron`/`pg_net`, stores `CRON_SECRET` in Sup
 | Route | Auth | Purpose |
 |---|---|---|
 | `GET /api/health` | Public (booleans/counts only) | App + DB health, env flags, safe operational counts |
-| `POST /api/webhooks/tms` | `x-cron-secret` / Bearer (legacy `?secret=` fallback) | Untrusted trigger → bounded sync; ignores body |
+| `POST /api/webhooks/tms` | `x-cron-secret` / Bearer | Untrusted trigger → bounded sync; ignores body. App relies on polling (via `/api/tick`) for near-real-time sync. |
 | `GET`/`POST /api/tick` | `CRON_SECRET` header/bearer | Bounded sync + outbox retry + reminders + keepalive |
 | `POST /api/eval/conversations` | `ENABLE_EVAL_HOOKS=true` + rate limit | Start/load conversation for sandbox AWB + TMS key |
 | `POST /api/eval/conversations/[id]/messages` | `ENABLE_EVAL_HOOKS=true` + rate limit | Run one customer turn, return this turn's replies |
@@ -288,7 +288,7 @@ Live smoke check run on 26 Dec 2026: `/api/health` returned `ok: true`, `db.ok: 
 
 ## Safety notes
 
-- **Rules first; model untrusted.** STOP, yes/no, dates, pincodes, and confirmations are deterministic. The LLM receives masked text only (no name, phone, or address turns), returns zod-validated structured data, never writes customer replies, and is skipped/failed closed on any error.
+- **Rules first; model untrusted.** STOP, yes/no, dates, pincodes, and confirmations are deterministic. The LLM receives masked text only (names/phones/addresses are masked via regex, but patterns can miss some variants); returns zod-validated structured data, never writes customer replies, and is skipped/failed closed on any error.
 - **Confirm before write.** Actions are proposed and only written after a clear yes. STOP is the exception: it opts out locally at once and still enqueues the TMS opt-out write for retry.
 - **No false promises.** Refund, discount, free-delivery, and exact-time requests are refused by safe templates.
 - **Idempotent + durable.** Intent/outbox are saved before the external call; timeouts are unknown and retried with the same key; terminal 4xx failures hand off.
@@ -339,7 +339,7 @@ We exceeded the minimum pilot requirements in these areas:
 - **Next.js 16.5.3 + React 19 + zod 4.6.7** upgrade — latest stable versions with full TypeScript strict mode
 - **ESLint 9 flat config** — replaced deprecated `.eslintrc.json` with `eslint.config.mjs`; disabled `react-hooks/set-state-in-effect` with comment (intentional mount/auth fetch + sessionStorage hydration); `@typescript-eslint/no-unused-vars` with `argsIgnorePattern ^_`
 - **Dark mode on chat + ops** — `.dark .text-white` → `dark:text-gray-800` overrides; full dark mode toggle; metric cards and header adapt; `components/error-boundary.tsx` deleted as unused
-- **All 61 test files resolved**: 58 pass + 3 DB-gated suites skip without `DATABASE_URL` (366 tests pass, 14 skipped); `npm run typecheck` clean; `npm run build` (Next 16.5.3); `npm audit --omit=dev` = 0 vulnerabilities
+- **All 62 test files resolved**: 58 pass + 3 DB-gated suites skip without `DATABASE_URL` (396 tests pass, 23 skipped); `npm run typecheck` clean; `npm run build` (Next 16.5.3); `npm audit --omit=dev` = 0 vulnerabilities
 
 **Multilingual (4 languages)**
 - **English, Hindi, Tamil, Hinglish** complete with template dictionaries (`lib/agent/templates.ts`): 97+ templates per language
@@ -366,6 +366,8 @@ We exceeded the minimum pilot requirements in these areas:
 - **Pincode serviceability API** (`GET /api/pincode`, ops auth): validates 6-digit pincode against the pilot list (`110001`–`110010`, `400001`–`400010`, `560001`–`560010`); production would query a DB.
 - **Brand config layer** (`lib/brand/config.ts`): `BrandConfig` type with `allowedActions`, `tone`, `costPerRescue` (₹150 default), `templateOverrides`, `restrictedWords`, `dateFormat`/`numberFormat`; `getBrandConfig()`, `getBrandConfigWithOverrides()`, `brandConfigToForm`.
 - **Cost quantification** (`lib/agent/engine.ts`): `rescueCost` field in `AgentState`; accumulates `costPerRescue` (₹150 default) per confirmed outcome; integrated into `handlePostDone()`.
+- **PIN cost display**: ₹150 cost per rescue accumulated in `AgentState.rescueCost`; displayed in ops console but not yet shown on the frontend.
+- **Voice calls**: manual `POST /api/voice` ops-auth calls; not triggered by no-reply automation; Twilio adapter env-gated, mock `MOCK…` results until all three `TWILIO_*` vars are set.
 - **Multi-channel adapters** (env-gated, mock until credentials): WhatsApp Cloud API webhook/client/service; Telegram bot (`lib/telegram`: `/start <token>` linking, `telegram_links` migration `008`, `tg:<update_id>` dedupe, reply send); Twilio voice (`lib/twilio` REST `<Say>`, no SDK, mock calls; `GET/POST /api/voice` behind ops auth); mock inbound simulator `POST /api/ops/simulate` for WhatsApp/Telegram without external calls.
 - **Live screenshots + text state docs**: browser-captured PNGs for landing, customer chat (light/dark), ops login/queue/analytics/detail/takeover (light/dark) and demo launcher under `docs/images/`, plus 10 live text snapshots (`docs/images/*-live.txt`).
 

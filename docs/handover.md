@@ -106,7 +106,7 @@ See README for the full table. Key values:
 1. **Eval hooks:** done — live `/api/health` reports `ENABLE_EVAL_HOOKS: true` and `/api/eval/conversations` rejects `{}` with 400. Disable after a demo window if desired (Vercel Production env → `ENABLE_EVAL_HOOKS=false` → Redeploy); see [docs/scheduler.md](./scheduler.md).
 2. **Database migrations:** `001`–`008` are applied on the live Supabase database via `npm run db:migrate` (verified 26 Dec 2026, including `telegram_links`).
 3. **Channel credentials (optional):** set `TELEGRAM_*`, `TWILIO_*`, `WHATSAPP_*` in Vercel only if real provider delivery is wanted; without them the webhooks return 404 and Twilio returns mock results. Use `POST /api/ops/simulate` to exercise inbound flows without credentials.
-4. **Confirm GitHub Actions CI run** on the latest push (`.github/workflows/ci.yml`); lint, tests and build were verified locally (61 test files: 58 pass + 3 DB-gated suites skip without `DATABASE_URL`).
+4. **Confirm GitHub Actions CI run** on the latest push (`.github/workflows/ci.yml`); lint, tests and build were verified locally (62 test files: 58 pass + 4 DB-gated suites skip without `DATABASE_URL`; 396 tests pass, 23 skipped).
 5. **Optional:** confirm the README renders images on GitHub, keep `OPS_PASSWORD`/`CRON_SECRET` in a private password manager for reviewers, and rotate if shared publicly.
 
 ## Operational notes

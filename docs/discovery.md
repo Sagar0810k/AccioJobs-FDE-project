@@ -24,7 +24,7 @@
 
 ## Scope
 - **In Scope**: NDR event processing, multilingual chat (EN/HI/TA/HI‑script), TMS write‑back, ops console with takeover/release, STOP opt‑out, 300‑sample eval harness
-- **Out of Scope**: Outbound voice calls (bonus), pincode serviceability, full WhatsApp API integration, multi‑tenant branding config
+- **Out of Scope**: Outbound voice calls (bonus, env-gated), pincode serviceability (hardcoded pilot list, production would query DB), full WhatsApp API integration (env-gated, requires all four `WHATSAPP_*` vars), multi-tenant branding config (`BrandConfig` with defaults/overrides). **Update 2026-12-26**: all four now exist as env-gated/mock-capable pilot bonus layers.
   - **Update 2026-12-26:** all four now exist as env-gated/mock-capable pilot bonus layers: Twilio voice (`/api/voice`, mock until `TWILIO_*`), ops-auth pincode check (`/api/pincode`, hardcoded pilot list), WhatsApp Cloud API adapter + Telegram bot, and `lib/brand/config.ts` (`BrandConfig` with defaults/overrides).
 
 ## Risks & Mitigations
