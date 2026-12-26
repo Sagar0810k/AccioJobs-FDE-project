@@ -165,6 +165,8 @@ function formatInrAmount(amount: number, brandConfig?: BrandConfig): string {
  */
 function answerPaymentQuestion(input: HandleMessageInput, base: AgentState): HandleMessageResult | null {
   if (!detectPaymentQuestion(input.message)) return null;
+  // "Can I pay online?" after a COD failure is a switch request, not a question about the amount.
+  if (input.reasonCode === "COD_NOT_READY" && detectPrepaidIntent(input.message)) return null;
   const mode = (input.paymentMode ?? "").trim().toLowerCase();
   const rawAmount = input.codAmount;
   const amount =

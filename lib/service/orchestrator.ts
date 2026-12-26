@@ -10,6 +10,7 @@ import {
 import type { Language } from "@/lib/agent/language";
 import { t } from "@/lib/agent/templates";
 import { detectOptOut } from "@/lib/agent/parse";
+import { looksLikeAddressText } from "@/lib/agent/address";
 import {
   acquireConversationLease,
   appendEvent,
@@ -48,6 +49,9 @@ import { classifyIntentWithLlm, loadLlmConfigFromEnv, type LlmConfig } from "@/l
 import { logLlmUsage } from "@/lib/llm/usage";
 
 type Db = Pool;
+
+/** A customer is waiting: fail fast and let the outbox retry. */
+const CHAT_TMS_LIMITS = { timeoutMs: 4000, maxRetries: 1 };
 type DbQueryer = Pick<Pool, "query"> | Pick<PoolClient, "query">;
 
 async function withTx<T>(db: Db, fn: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -290,6 +294,13 @@ export async function handleInboundMessage(input: HandleInboundInput): Promise<H
   const conv = await resolveConversation(db, input);
   if (!conv) return { ok: false, replies: [], error: "conversation_not_found" };
 
+  if (input.tmsClient === undefined && conv.tenant_id) {
+    const key = await getTenantApiKey(conv.tenant_id).catch(() => null);
+    if (key) {
+      input = { ...input, tmsClient: createTmsClient({ baseUrl: getEnv().TMS_BASE_URL, apiKey: key, tenantId: conv.tenant_id, limiter: createDbRateLimiter(), ...CHAT_TMS_LIMITS }) };
+    }
+  }
+
   // Lease before any write. If another request is mid-turn, wait briefly for it.
   let leased = await acquireConversationLease(db, { conversationId: conv.id, now: input.now, leaseMs: input.leaseMs });
   const optOut = detectOptOut(input.message);
@@ -458,7 +469,9 @@ export async function handleInboundMessage(input: HandleInboundInput): Promise<H
     const shouldTryLlm =
       engineOut.debug?.reason === "not_understood" &&
       engineOut.actions.length === 0 &&
-      !addressExpected;
+      !addressExpected &&
+      // Names and landmarks can't be masked reliably, so address-like text never leaves the server.
+      !looksLikeAddressText(input.message);
 
     if (shouldTryLlm) {
       const llmConfig = input.llmConfig === undefined ? loadLlmConfigFromEnv() : input.llmConfig;

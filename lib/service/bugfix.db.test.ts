@@ -5,6 +5,7 @@ import { getPool } from "@/lib/db";
 import { resetEnvCacheForTests } from "@/lib/env";
 import { authorizeOpsRequest } from "@/lib/ops-auth-db";
 import { hmacSha256, encryptJson } from "@/lib/security";
+import { contactNewShipments } from "./first-contact";
 import { handleInboundMessage, processOutboxBatch } from "./orchestrator";
 import { tenantIdFromApiKey } from "./tms-runtime";
 import type { TmsClient } from "@/lib/tms/client";
@@ -119,5 +120,18 @@ describe.skipIf(!process.env.DATABASE_URL)("bug fixes (database)", () => {
     const c = await seed();
     await sendDeskMessage(c.db, { conversationId: c.id, text: "hello", now });
     expect(JSON.parse(String(fetchFn.mock.calls[0]?.[1].body)).to).toBe(c.phone.slice(1));
+  });
+});
+
+describe.skipIf(!process.env.DATABASE_URL)("first contact", () => {
+  it("opens one conversation per new delivery failure", async () => {
+    const db = getPool();
+    const tenantId = `t_${randomUUID()}`;
+    await db.query("insert into tenants (id, key_encrypted) values ($1,'x')", [tenantId]);
+    await db.query("insert into shipments (tenant_id, awb, ndr_id, reason_code) values ($1,'a','n','ADDRESS_ISSUE')", [tenantId]);
+    expect(await contactNewShipments(db, { tenantId, limit: 10 })).toBe(1);
+    expect(await contactNewShipments(db, { tenantId, limit: 10 })).toBe(0);
+    const sent = await db.query("select 1 from messages m join conversations c on c.id = m.conversation_id where c.tenant_id = $1", [tenantId]);
+    expect(sent.rowCount).toBe(1);
   });
 });

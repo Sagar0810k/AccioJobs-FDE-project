@@ -146,7 +146,16 @@ export default function OpsPage() {
       if (!convRes.ok) {
         throw new Error((convJson && convJson.error) || `Could not load conversations (${convRes.status})`);
       }
-      setItems(Array.isArray(convJson?.items) ? convJson!.items! : []);
+      const all = Array.isArray(convJson?.items) ? [...convJson.items] : [];
+      // ponytail: at most 500 rows; needs server-side tab filters beyond that.
+      for (let cursor = convJson?.next_cursor, page = 1; cursor && page < 5; page++) {
+        const more = await fetch(`/api/ops/conversations?limit=100&cursor=${encodeURIComponent(cursor)}`, { headers, cache: "no-store" });
+        if (!more.ok) break;
+        const json = (await more.json()) as ConversationsResponse;
+        all.push(...(json.items ?? []));
+        cursor = json.next_cursor;
+      }
+      setItems(all);
       setError(null);
       setLastUpdated(new Date());
 

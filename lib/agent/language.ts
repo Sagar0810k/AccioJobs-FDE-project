@@ -123,12 +123,11 @@ export function detectLanguage(text: string, currentLanguage?: string): Language
   // Check for Devanagari (Hindi) script characters
   if (/[\u0900-\u097F]/.test(normalized)) return "hi" as Language;
   // Check for Hinglish patterns (common Hindi words in Latin script)
-  const hinglishPatterns = ["khana", "pani", "ghar", "kal", "ab", "bata", "dekha"];
-  if (hinglishPatterns.some(p => normalized.includes(p))) return "hinglish" as Language;
-  // Preserve current language for very short texts (e.g. "OK", "yes", "no")
-  // Fall back to English for longer texts with no script match
-  if (len <= 3) return (currentLanguage || "en") as Language;
-  // Default to English when no script or pattern matches
+  // Words that are Hindi in Latin script and not also English.
+  const hinglish = /\b(hai|hain|nahi|nahin|haan|kya|kyun|karo|karna|kal|parso|aaj|mera|meri|mujhe|aap|theek|thik|lunga|sakta|sakti|hoon|tha|thi|bhejo|sahi|ghar|subah|shaam|dopahar|galat|paas|chahiye|abhi|baad|batao|bekaar|pehle|phir|toh)\b/i;
+  if (hinglish.test(normalized)) return "hinglish" as Language;
+  // Short neutral replies ("ok", "yes correct") keep the conversation's language.
+  if (len <= 3 || /^(yes|no|ok|okay|sure|correct|confirm|yes,? correct|stop|unsubscribe)[\s.!]*$/i.test(normalized)) return (currentLanguage || "en") as Language;
   return "en";
 }
 

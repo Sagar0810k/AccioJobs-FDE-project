@@ -337,7 +337,7 @@ export async function handleEvalConversationMessage(input: {
         baseUrl: env.TMS_BASE_URL,
         apiKey,
         tenantId: conv.tenant_id,
-        limiter: createDbRateLimiter(),
+        limiter: createDbRateLimiter(), timeoutMs: 4000, maxRetries: 1,
       });
     } else if (env.TMS_API_KEY) {
       const envTenantId = tenantIdFromApiKey(env.TMS_API_KEY);

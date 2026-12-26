@@ -76,6 +76,12 @@ export function maskForLlm(input: unknown): MaskResult {
   const original = input;
   let masked = original;
 
+  // Phone numbers spelled out ("nine eight seven…", "nau aath saat…") and self-introductions.
+  const word = "(?:zero|oh|one|two|three|four|five|six|seven|eight|nine|double|triple|shunya|ek|do|teen|char|paanch|panch|chhe|saat|aath|nau)";
+  masked = masked.replace(new RegExp(`\\b${word}(?:[\\s,-]+${word}){4,}\\b`, "gi"), "[PHONE]");
+  masked = masked.replace(/\b(my name is|i am|i'm|this is|mera naam|naam)\s+[\p{L}]+(?:\s+[\p{L}]+)?/giu, "$1 [NAME]");
+  masked = masked.replace(/(मेरा नाम|என் பெயர்)\s+\S+/g, "$1 [NAME]");
+
   masked = masked.replace(EMAIL_RE, "[EMAIL]");
   masked = masked.replace(PHONE_RE, (m) => {
     const digits = m.replace(/\D/g, "");

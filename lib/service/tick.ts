@@ -8,6 +8,7 @@ import { processOutboxBatch } from "./orchestrator";
 import { tenantIdFromApiKey } from "./tms-runtime";
 import { processReminders, type ProcessRemindersResult } from "./reminders";
 import { runKeepalivePing } from "./keepalive";
+import { contactNewShipments } from "./first-contact";
 
 export type TickResult = {
   sync: { pagesProcessed: number; upserted: number; nextPage: number | null };
@@ -73,6 +74,8 @@ export async function runTick(options?: TickOptions): Promise<TickResult> {
     db,
     tmsClient: client,
   });
+
+  if (tenantId) await contactNewShipments(db, { tenantId, limit: 25 }).catch(() => 0);
 
   const reminders = await processReminders({
     db,

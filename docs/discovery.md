@@ -15,9 +15,9 @@
 6. **Result**: ~18% of COD orders fail first attempt; ~70% of failures become RTO; human effort high; no data-driven tracking
 
 ## Success Metrics (Pilot Targets)
-- **RTO rate reduction**: From 70% → 50% of failures (more first‑attempt resolutions)
-- **Re‑attempt success rate**: ≥30% of failed attempts resolved with single‑contact solution
-- **Avg time to resolve**: <48 hours from NDR trigger to confirmed outcome
+- **RTO rate**: from 31% to below 24%
+- **Re-attempt success rate**: above 70%
+- **Avg time to resolve**: under 2 hours from NDR trigger to confirmed outcome
 - **PII violations**: 0 (masking enforced in all LLM prompts)
 - **STOP opt‑out rate**: <2% (must be immediate and durable)
 - **Avg handles per ops agent**: ≥8 cases/shift (vs current ~4)

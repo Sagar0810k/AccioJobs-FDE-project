@@ -12,6 +12,20 @@ export function loadWhatsAppConfigFromEnv(
   return { accessToken, phoneNumberId };
 }
 
+/** Business-initiated messages must use a template approved by Meta. */
+export async function sendWhatsAppTemplate(input: { to: string; name: string; config: WhatsAppConfig }): Promise<boolean> {
+  try {
+    const res = await fetch(`https://graph.facebook.com/v20.0/${encodeURIComponent(input.config.phoneNumberId)}/messages`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${input.config.accessToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ messaging_product: "whatsapp", to: input.to, type: "template", template: { name: input.name, language: { code: "en" } } }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 /** Sends a plain text WhatsApp Cloud API message. Never logs tokens or message bodies. */
 export async function sendWhatsAppText(input: {
   to: string;

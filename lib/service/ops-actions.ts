@@ -106,6 +106,10 @@ export async function sendDeskMessage(
   );
   if (conv.state === "OPTED_OUT" || optedOut.rows.length > 0) return { ok: false, error: "opted_out" };
 
+  // Agents may refuse a discount or refund, but not offer one.
+  const offers = /(\d+\s*%\s*(off|discount)|\b(discount|cashback|refund|compensation|free (delivery|shipping)|guaranteed?)\b)/i;
+  if (offers.test(text) && !/\b(no|not|cannot|can't|unable|won't)\b/i.test(text)) return { ok: false, error: "promise_not_allowed" };
+
   const meta: Record<string, unknown> = { source: "ops_desk", ...actorDetail(input.actor) };
   const inserted = await insertMessage(db, {
     conversationId: conv.id,

@@ -71,7 +71,7 @@ export function detectPromiseRequest(text: string): boolean {
 
 export function detectPrepaidIntent(text: string): boolean {
   const t = norm(text);
-  return hasAny(t, [/\b(prepaid|pay\s+online|online\s+payment|upi|card\s+payment|paid\s+online)\b/i]);
+  return hasAny(t, [/\b(prepaid|pay\s+online|online\s+pay|online\s+payment|upi|card\s+payment|paid\s+online)\b/i, /ऑनलाइन\s*(भुगतान|पेमेंट|पे)/, /ஆன்லைனில்|ஆன்லைன்\s*(பணம்|கட்டண)/]);
 }
 
 export function detectRescheduleIntent(text: string): boolean {
@@ -88,12 +88,14 @@ export function detectReturnIntent(text: string): boolean {
   return hasAny(t, [
     /\b(return|rto|cancel|send\s+back|take\s+back|dont\s+want|don't\s+want|do\s+not\s+want)\b/i,
     /वापस\s*(भेज|कर|ले|दे|चाहिए)/,
+    /ரத்து\s*செய்/,
     /திருப்பி\s*(அனுப்ப|தர|கொடு)/,
   ]);
 }
 
 export function detectKeepIntent(text: string): boolean {
   const t = norm(text);
+  if (/\b(don'?t|do not|not|never)\s+(want|need)\b/.test(t.replace(/’/g, "'"))) return false;
   return hasAny(t, [
     /\b(keep|still\s+want|want\s+it|deliver\s+it|continue|proceed)\b/i,
     /रखें|रखना|रखो/,
@@ -148,14 +150,17 @@ export function hasSlotMention(text: string): boolean {
 
 export function detectDateNegation(text: string): boolean {
   const t = norm(text);
-  if (!DATE_TOKEN_RE.test(t) || !NEGATION_TOKEN_RE.test(t)) return false;
-  return tokenIndexNear(t, DATE_TOKEN_RE, 2);
+  // A "not" only negates a day in its own clause: "ghar pe nahi tha, parso theek hai".
+  return t.split(/[,.!?;।]/).some(
+    (c) => DATE_TOKEN_RE.test(c) && NEGATION_TOKEN_RE.test(c) && tokenIndexNear(c, DATE_TOKEN_RE, 2),
+  );
 }
 
 export function detectSlotNegation(text: string): boolean {
   const t = norm(text);
-  if (!SLOT_TOKEN_RE.test(t) || !NEGATION_TOKEN_RE.test(t)) return false;
-  return tokenIndexNear(t, SLOT_TOKEN_RE, 2);
+  return t.split(/[,.!?;।]/).some(
+    (c) => SLOT_TOKEN_RE.test(c) && NEGATION_TOKEN_RE.test(c) && tokenIndexNear(c, SLOT_TOKEN_RE, 2),
+  );
 }
 
 export function hasActionableContent(text: string): boolean {

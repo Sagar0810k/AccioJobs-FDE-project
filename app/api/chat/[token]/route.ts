@@ -141,14 +141,14 @@ export async function POST(
       const apiKey = await getTenantApiKey(conv.tenant_id);
       if (apiKey) {
         const env = getEnv();
-        tmsClient = createTmsClient({ baseUrl: env.TMS_BASE_URL, apiKey, tenantId: conv.tenant_id, limiter: createDbRateLimiter() });
+        tmsClient = createTmsClient({ baseUrl: env.TMS_BASE_URL, apiKey, tenantId: conv.tenant_id, limiter: createDbRateLimiter(), timeoutMs: 4000, maxRetries: 1 });
       } else if (getEnv().TMS_API_KEY) {
         // Env-single-tenant fallback (pilot).
         const env = getEnv();
         const { tenantIdFromApiKey } = await import("@/lib/service/tms-runtime");
         const envTenantId = tenantIdFromApiKey(env.TMS_API_KEY!);
         if (envTenantId === conv.tenant_id) {
-          tmsClient = createTmsClient({ baseUrl: env.TMS_BASE_URL, apiKey: env.TMS_API_KEY!, tenantId: envTenantId, limiter: createDbRateLimiter() });
+          tmsClient = createTmsClient({ baseUrl: env.TMS_BASE_URL, apiKey: env.TMS_API_KEY!, tenantId: envTenantId, limiter: createDbRateLimiter(), timeoutMs: 4000, maxRetries: 1 });
         }
       }
     }
