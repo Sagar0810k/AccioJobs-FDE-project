@@ -61,22 +61,17 @@ export const DEFAULT_BRAND_CONFIG: BrandConfig = {
   numberFormat: "en-IN",
 };
 
-/** Load brand config by brandId from DB/env, falls back to DEFAULT_BRAND_CONFIG */
-export function getBrandConfig(
-  brandId?: string,
-  db?: any, // Would be Pool in production
-): BrandConfig {
-  // In pilot, always return default config
-  // In production, this would look up brandId from DB/env
+/** Brand config for this deployment */
+export function getBrandConfig(): BrandConfig {
+  // In pilot, always return the default config.
   return DEFAULT_BRAND_CONFIG;
-};
+}
 
 /** Get brand config with overrides */
 export function getBrandConfigWithOverrides(
-  brandId?: string,
   overrides?: Partial<BrandConfig>,
 ): BrandConfig {
-  const base = getBrandConfig(brandId);
+  const base = getBrandConfig();
   return {
     ...base,
     ...overrides,

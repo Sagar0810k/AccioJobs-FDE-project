@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
 import { opsUnauthorizedResponse } from "@/lib/ops-auth";
 import { authorizeOpsRequest } from "@/lib/ops-auth-db";
-import { getEnv } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
 

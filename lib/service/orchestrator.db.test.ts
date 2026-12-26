@@ -1,7 +1,9 @@
-﻿import { afterAll, describe, expect, it, vi } from "vitest";
+﻿import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { Pool } from "pg";
 import { handleInboundMessage, processOutboxBatch } from "./orchestrator";
 import { buildOutboxIdempotencyKey } from "./outbox";
+import { resetEnvCacheForTests } from "@/lib/env";
+import { tenantIdFromApiKey } from "./tms-runtime";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describeDb = databaseUrl ? describe : describe.skip;
@@ -13,8 +15,19 @@ describeDb("orchestrator (requires DATABASE_URL + migrations)", () => {
     await pool.end();
   });
 
-  async function seedConv(suffix: string) {
-    const tenantId = `t_${suffix}`;
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    resetEnvCacheForTests();
+  });
+
+  // The batch worker only uses the fallback TMS client for the env key's own tenant.
+  function envTenant(suffix: string) {
+    vi.stubEnv("TMS_API_KEY", `key_${suffix}`);
+    resetEnvCacheForTests();
+    return tenantIdFromApiKey(`key_${suffix}`);
+  }
+
+  async function seedConv(suffix: string, tenantId = `t_${suffix}`) {
     const awb = `awb_${suffix}`;
     const ndrId = `ndr_${suffix}`;
     await pool.query("insert into tenants (id, key_encrypted) values ($1,$2) on conflict (id) do nothing", [tenantId, "enc_test_marker"]);
@@ -79,7 +92,7 @@ describeDb("orchestrator (requires DATABASE_URL + migrations)", () => {
     const tms = {
       reattempt: vi.fn().mockImplementation(async () => {
         const r = await pool.query("select status, idempotency_key from outbox where conversation_id = $1 limit 1", [seeded.conversationId]);
-        sawPendingIntent = r.rows.length === 1 && typeof r.rows[0].idempotency_key === "string" && r.rows[0].status === "pending";
+        sawPendingIntent = r.rows.length === 1 && typeof r.rows[0].idempotency_key === "string" && r.rows[0].status === "processing"; // claimed before the TMS call
         return { ok: true };
       }),
     } as unknown as import('@/lib/tms/client').TmsClient;
@@ -153,7 +166,7 @@ describeDb("orchestrator (requires DATABASE_URL + migrations)", () => {
 
   it("processOutboxBatch retries pending rows and marks done on success", async () => {
     const suffix = `batch_${Date.now()}_${Math.random().toString(16).slice(2)}`;
-    const seeded = await seedConv(suffix);
+    const seeded = await seedConv(suffix, envTenant(suffix));
     // pending outbox row (as if previous timeout)
     await pool.query(
       `insert into outbox (tenant_id, ndr_id, awb, conversation_id, kind, action, payload, idempotency_key, status, tries, next_retry_at)
@@ -269,7 +282,7 @@ describeDb("orchestrator (requires DATABASE_URL + migrations)", () => {
 
   it("processOutboxBatch does not duplicate replies or contradict pending-noted flow", async () => {
     const suffix = `nodupe_${Date.now()}_${Math.random().toString(16).slice(2)}`;
-    const seeded = await seedConv(suffix);
+    const seeded = await seedConv(suffix, envTenant(suffix));
     // simulate inline timeout path already told user "team will confirm"
     await pool.query(`update conversations set state='HANDOFF', handoff_reason='tms_pending' where id=$1`, [seeded.conversationId]);
     const outbox = (await pool.query<{ id: number }>(
@@ -301,7 +314,7 @@ describeDb("orchestrator (requires DATABASE_URL + migrations)", () => {
 
   it("processOutboxBatch does not override human mode", async () => {
     const suffix = `human_${Date.now()}_${Math.random().toString(16).slice(2)}`;
-    const seeded = await seedConv(suffix);
+    const seeded = await seedConv(suffix, envTenant(suffix));
     await pool.query(`update conversations set state='HANDOFF', mode='human', handoff_reason='tms_pending' where id=$1`, [seeded.conversationId]);
     await pool.query(
       `insert into outbox (tenant_id, ndr_id, awb, conversation_id, kind, action, payload, idempotency_key, status, tries, next_retry_at)

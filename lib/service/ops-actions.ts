@@ -11,29 +11,6 @@ function actorDetail(actor?: OpsActionActor): Record<string, unknown> {
   return { actor: actor.username, actor_name: actor.displayName };
 }
 
-/** Send a desk message to both the DB and WhatsApp (if configured). */
-async function sendDeskMessageToWhatsApp(
-  db: Db,
-  conversationId: string,
-  text: string,
-  now: Date,
-  actor: Record<string, unknown>,
-): Promise<void> {
-  const cfg = loadWhatsAppConfigFromEnv(process.env);
-  if (!cfg) return; // WhatsApp not configured – DB save is enough
-
-  // Derive the customer's phone from the conversation's shipment phone_hash,
-  // or fall back to the conversation's public_token lookup. For pilot purposes
-  // we skip the exact phone mapping and just note that sending was skipped.
-  // TODO: map conversation → customer phone using phone_hash → shipment lookup.
-  const to = "" as string; // placeholder – in full integration, resolve from shipment
-
-  // Best-effort send; failures do not block the desk reply.
-  await sendWhatsAppText({ to, text, config: cfg }).catch(() => {
-    // silently ignore – the DB record is the source of truth
-  });
-}
-
 export async function takeoverConversation(
   db: Db,
   input: { conversationId: string; now: Date; leaseMs?: number; actor?: OpsActionActor },
