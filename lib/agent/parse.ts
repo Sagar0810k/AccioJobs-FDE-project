@@ -44,6 +44,9 @@ export function detectOptOut(text: string): boolean {
     /\bunsubscribe\b/i,
     /\b(bhejna\s+band\s+karo|band\s+karo|mat\s+bhejo|message\s+mat\s+karo)\b/i,
     /(செய்தி அனுப்ப வேண்டாம்|நிறுத்து)/,
+    /\b(msg|sms|call)\s+mat\s+(karo|karna|bhejo)\b/i,
+    /(मैसेज|मेसेज|संदेश)\s*मत\s*(भेज|कर)/,
+    /(மெசேஜ்|செய்தி)\s*அனுப்பாதீ/,
   ];
   return patterns.some((p) => p.test(raw));
 }

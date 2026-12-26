@@ -17,6 +17,18 @@ function clean(s: string): string {
   return s.replace(/\s+/g, " ").trim().replace(/[,\-]+$/g, "").trim();
 }
 
+/** Drops the chat around an address: complaints, apologies, "call me on", "pincode". */
+function stripChatter(text: string): string {
+  return text
+    .replace(/^[^.।!]*(?:wrong|missing|galat|गलत|தவறு)[^.।!]*[.।!]\s*/i, "")
+    .replace(/^\s*(?:it is|it's|full address|correct address|new address|my address is)\s*[:\-]?\s*/i, "")
+    .replace(/(?:sorry|maaf (?:karna|kijiye)|माफ़ कीजिए|माफ कीजिए|மன்னிக்கவும்)[\s,]*(?:है)?/gi, " ")
+    .replace(/[\s,]*(?:please\s+)?(?:call me(?: on| at)?|my (?:phone|mobile|number)(?: number)?(?: is)?)(?=[\s,.]|$).*$/i, "")
+    .replace(/[\s,]*(?:pin\s?code|\bpin\b|पिनकोड|பின்கோடு)\s*[:\-]?\s*\d{0,7}(?=[\s,.।]*(?:है)?[\s,.।]*$)/i, "")
+    .replace(/,\s*(?:\d{4,5}|\d{7})[\s.]*$/, "") // a mistyped pincode
+    .replace(/^[\s,.]*(?:(?:it is|hai)\b|है)?[\s,.।]*(?:(?:hai|है))?$/i, "");
+}
+
 export function parseAddressParts(text: string): AddressParts {
   const raw = text.trim();
   const pincode = extractPincode(raw);
@@ -27,8 +39,10 @@ export function parseAddressParts(text: string): AddressParts {
   // Remove phone numbers to avoid PII leakage/corrupted address capture
   withoutPincode = withoutPincode.replace(/(?:\+?\d[\s-]?){10,13}/g, " ");
 
+  withoutPincode = stripChatter(withoutPincode).trim();
+
   // Landmark markers (en/hinglish/hi/ta)
-  const markerRe = /(near|landmark|ke\s+paas|के\s+पास|அருகில்)\s*[:\-]?\s*(.+)$/i;
+  const markerRe = /(near|landmark|ke\s+paas|के\s+पास|அருகில்)\s*[:\-]?\s*(.*)$/i;
   const m = withoutPincode.match(markerRe);
   let landmark: string | null = null;
   let line1Part = withoutPincode;
@@ -41,6 +55,13 @@ export function parseAddressParts(text: string): AddressParts {
     line1Part = withoutPincode.slice(0, m.index ?? withoutPincode.length);
     // Remove dangling marker if any oddity.
     line1Part = line1Part.replace(new RegExp(`${marker}\\s*$`, "i"), "");
+  }
+
+  // Hindi, Hinglish and Tamil put the marker after the landmark: "…, SBI ATM ke paas".
+  if (m && !landmark && /paas|पास|அருகில்/i.test(m[1] ?? "")) {
+    const cut = line1Part.lastIndexOf(",");
+    landmark = clean(line1Part.slice(cut + 1));
+    line1Part = line1Part.slice(0, Math.max(0, cut));
   }
 
   const line1 = clean(line1Part);

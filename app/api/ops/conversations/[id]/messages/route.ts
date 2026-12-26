@@ -52,6 +52,9 @@ export async function POST(
     if (!result.ok && result.error === "invalid_request") {
       return NextResponse.json({ ok: false, error: "invalid_request" }, { status: 400 });
     }
+    if (!result.ok && result.error === "opted_out") {
+      return NextResponse.json({ ok: false, error: "opted_out" }, { status: 409 });
+    }
     if (!result.ok) {
       return NextResponse.json({ ok: false, error: "internal_error" }, { status: 500 });
     }

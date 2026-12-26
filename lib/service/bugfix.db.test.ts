@@ -55,6 +55,7 @@ describe.skipIf(!process.env.DATABASE_URL)("bug fixes (database)", () => {
     expect(res).toMatchObject({ ok: true, state: "OPTED_OUT" });
     const opted = await c.db.query("select 1 from opt_outs where tenant_id = $1", [c.tenantId]);
     expect(opted.rowCount).toBe(1);
+    expect(await sendDeskMessage(c.db, { conversationId: c.id, text: "hello again", now })).toMatchObject({ error: "opted_out" });
   });
 
   it("does not save a message it cannot process yet, so a retry works", async () => {
