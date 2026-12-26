@@ -57,6 +57,13 @@ type MetricsResponse = {
 const TABS = ["Needs human", "Waiting", "Rescued", "RTO", "All"] as const;
 type Tab = (typeof TABS)[number];
 
+const RANGES = [
+  { days: 7, label: "7 days" },
+  { days: 30, label: "30 days" },
+  { days: 90, label: "90 days" },
+  { days: 0, label: "All" },
+] as const;
+
 function tabMatch(tab: Tab, label: QueueStatus) {
   if (tab === "All") return true;
   return label === tab;
@@ -101,6 +108,7 @@ export default function OpsPage() {
   const [error, setError] = useState<string | null>(null);
   const [metricsError, setMetricsError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("Needs human");
+  const [rangeDays, setRangeDays] = useState<number>(7);
   const [query, setQuery] = useState("");
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const loadingRef = useRef(false);
@@ -300,7 +308,7 @@ export default function OpsPage() {
   const analytics = useMemo(() => {
     if (!metrics) return null;
     const dailyRaw = Array.isArray(metrics.daily) ? metrics.daily : [];
-    const daily = dailyRaw
+    const allDaily = dailyRaw
       .map((d) => {
         const r = (d && typeof d === "object" ? d : {}) as Record<string, unknown>;
         return {
@@ -311,6 +319,7 @@ export default function OpsPage() {
         };
       })
       .filter((d) => d.date.length > 0);
+    const daily = rangeDays ? allDaily.slice(-rangeDays) : allDaily;
     const outcomesRaw =
       metrics.outcomes && typeof metrics.outcomes === "object"
         ? (metrics.outcomes as Record<string, unknown>)
@@ -330,7 +339,8 @@ export default function OpsPage() {
       ...daily.map((d) => Math.max(d.contacted, d.resolved, d.rescued)),
     );
     return { daily, outcomes, maxDaily };
-  }, [metrics]);
+  }, [metrics, rangeDays]);
+  const rangeTitle = rangeDays ? `Last ${rangeDays} days` : "All days";
 
   async function onLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -472,7 +482,20 @@ export default function OpsPage() {
                 {analytics.daily.length > 0 && (
                   <div className="rounded-card border border-line bg-surface p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h2 className="text-sm font-semibold text-ink">Last 7 days</h2>
+                      <h2 className="text-sm font-semibold text-ink">{rangeTitle}</h2>
+                      <div className="flex gap-1 rounded-lg bg-paper p-1" role="group" aria-label="Chart date range">
+                        {RANGES.map((r) => (
+                          <button
+                            key={r.days}
+                            type="button"
+                            aria-pressed={rangeDays === r.days}
+                            onClick={() => setRangeDays(r.days)}
+                            className={`rounded-md px-2 py-1 text-xs ${rangeDays === r.days ? "bg-surface font-semibold text-ink shadow-card" : "text-muted"}`}
+                          >
+                            {r.label}
+                          </button>
+                        ))}
+                      </div>
                       <div className="flex items-center gap-3 text-[11px] text-muted">
                         <span className="inline-flex items-center gap-1">
                           <span className="h-2 w-2 rounded-sm bg-accent/70" aria-hidden="true" /> Contacted
@@ -485,9 +508,9 @@ export default function OpsPage() {
                         </span>
                       </div>
                     </div>
-                    <div className="mt-4 flex items-end gap-2" role="img" aria-label="Daily contacted and resolved counts for the last 7 days">
+                    <div className="mt-4 flex items-end gap-2 overflow-x-auto" role="img" aria-label={`Daily contacted and resolved counts: ${rangeTitle}`}>
                       {analytics.daily.map((d) => (
-                        <div key={d.date} className="flex min-w-0 flex-1 flex-col items-center gap-1.5">
+                        <div key={d.date} className="flex min-w-8 flex-1 flex-col items-center gap-1.5">
                           <div className="flex h-16 items-end gap-0.5">
                             <div
                               className="w-1.5 rounded-t bg-accent/70 sm:w-2"

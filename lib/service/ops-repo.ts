@@ -392,7 +392,12 @@ export async function getOpsMetrics(db: DbQueryer, now: Date = new Date()): Prom
     rescued: string | number | null;
   }>(
     `with days as (
-       select generate_series($1::date - interval '6 days', $1::date, interval '1 day')::date as day
+       -- every day since the first contact, and at least 90, so the UI can slice any range
+       select generate_series(
+         least($1::date - 89, (select min(contacted_at)::date from conversations)),
+         $1::date,
+         interval '1 day'
+       )::date as day
      )
      select
        to_char(d.day, 'YYYY-MM-DD') as date,
