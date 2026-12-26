@@ -2,120 +2,32 @@ import { NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
 import { opsUnauthorizedResponse } from "@/lib/ops-auth";
 import { authorizeOpsRequest } from "@/lib/ops-auth-db";
+import { getCall, startCall, type CallResult } from "@/lib/twilio";
 
 export const dynamic = "force-dynamic";
 
-// Twilio client initialised lazily below to avoid "Module not found" build error
-// when the twilio SDK is not installed or env vars are absent.
-let twilioClient: any = null;
+const respond = (r: CallResult) => NextResponse.json(r, { status: r.ok ? 200 : 502 });
+const bad = () => NextResponse.json({ ok: false, error: "invalid_request" }, { status: 400 });
 
-/**
- * POST /api/voice/call
- * Initiate an outbound voice call via Twilio
- * Body: { to: "+91xxxxxxxxx", from: "+1xxxxxxxxx", url: "https://..." }
- */
-export async function POST(
-  request: Request,
-  context: { params: {} },
-) {
-  try {
-    const auth = await authorizeOpsRequest(getPool(), request, new Date());
-    if (!auth.ok) return opsUnauthorizedResponse();
+/** POST /api/voice  Body: { to: "+91XXXXXXXXXX", message?: "..." } */
+export async function POST(request: Request) {
+  const auth = await authorizeOpsRequest(getPool(), request, new Date());
+  if (!auth.ok) return opsUnauthorizedResponse();
 
-    const body = await request.json();
-    const { to, from, url } = body || {};
-
-    if (!to || !from) {
-      return NextResponse.json(
-        { ok: false, error: "missing_parameters" },
-        { status: 400 }
-      );
-    }
-
-    // Lazy-initialise Twilio SDK only when env vars are present.
-    if (!twilioClient && process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN) {
-      try {
-        twilioClient = require("twilio")(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN);
-      } catch {
-        twilioClient = null;
-      }
-    }
-
-    // If Twilio not configured, return conceptual result
-    if (!twilioClient) {
-      return NextResponse.json({
-        ok: false,
-        error: "twilio_not_configured",
-        conceptual: true,
-        message: "Twilio SDK not initialized - set TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN env vars",
-      });
-    }
-
-    // Initiate outbound call
-    const call = await twilioClient.calls.create({
-      to,
-      from,
-      url: url || "https://handler.twilio.com/wv/xxxxx",
-    });
-
-    return NextResponse.json({
-      ok: true,
-      callSid: call.sid,
-      status: call.status,
-      duration: call.duration,
-    });
-  } catch (error: any) {
-    console.error("Voice call error:", error);
-    return NextResponse.json(
-      { ok: false, error: error.message },
-      { status: 500 }
-    );
-  }
+  const { to, message } = (await request.json().catch(() => ({}))) ?? {};
+  if (typeof to !== "string" || !/^\+[1-9]\d{7,14}$/.test(to)) return bad();
+  const text = typeof message === "string" && message.trim()
+    ? message.slice(0, 500)
+    : "We could not deliver your parcel. Please check your messages to reschedule.";
+  return respond(await startCall(to, text));
 }
 
-/**
- * GET /api/voice/status/:callSid
- * Check status of a voice call
- */
-export async function GET(
-  request: Request,
-  context: { params: { callSid: string } },
-) {
-  try {
-    const auth = await authorizeOpsRequest(getPool(), request, new Date());
-    if (!auth.ok) return opsUnauthorizedResponse();
+/** GET /api/voice?callSid=... */
+export async function GET(request: Request) {
+  const auth = await authorizeOpsRequest(getPool(), request, new Date());
+  if (!auth.ok) return opsUnauthorizedResponse();
 
-    // Lazy-initialise Twilio SDK only when env vars are present.
-    if (!twilioClient && process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN) {
-      try {
-        twilioClient = require("twilio")(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN);
-      } catch {
-        twilioClient = null;
-      }
-    }
-
-    if (!twilioClient) {
-      return NextResponse.json({
-        ok: false,
-        error: "twilio_not_configured",
-        conceptual: true,
-      });
-    }
-
-    const call = await twilioClient.calls(context.params.callSid).fetch();
-
-    return NextResponse.json({
-      ok: true,
-      callSid: call.sid,
-      status: call.status,
-      duration: call.duration,
-      price: call.price,
-      dateCreated: call.dateCreated,
-    });
-  } catch (error: any) {
-    return NextResponse.json(
-      { ok: false, error: error.message },
-      { status: 500 }
-    );
-  }
+  const callSid = new URL(request.url).searchParams.get("callSid") ?? "";
+  if (!/^(CA[0-9a-f]{32}|MOCK\d+)$/.test(callSid)) return bad();
+  return respond(await getCall(callSid));
 }

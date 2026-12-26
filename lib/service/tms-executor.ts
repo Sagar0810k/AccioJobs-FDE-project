@@ -76,7 +76,7 @@ export async function executeOutboxRow(client: TmsClient, row: OutboxRow): Promi
         const city = asString(payload.city);
         const pincode = asString(payload.pincode);
         // Only send address update if all fields are present and the address is complete.
-        if (isAddressComplete({ line1: line1 || null, landmark: landmark || null, pincode: pincode || null })) {
+        if (line1 && landmark && city && pincode && isAddressComplete({ line1, landmark, pincode })) {
           await client.updateAddress({ awb, line1, landmark, city, pincode, idempotencyKey });
           return { ok: true };
         }

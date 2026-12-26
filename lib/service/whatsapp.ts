@@ -18,6 +18,7 @@ export function phoneHashCandidates(from: string): string[] {
   variants.add(raw);
   if (digits) {
     variants.add(digits);
+    variants.add(`+${digits}`); // WhatsApp omits the "+" that stored E.164 numbers have
     if (digits.length > 10) variants.add(digits.slice(-10));
     if (digits.length === 10) variants.add(`+91${digits}`);
   }

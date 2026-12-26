@@ -1,4 +1,4 @@
-import type { Language } from "./agent/language";
+import type { Language } from "../agent/language";
 
 export type BrandConfig = {
   /** Brand display name, shown in UI */

@@ -8,13 +8,12 @@ export const dynamic = "force-dynamic";
 
 export async function GET(
   request: Request,
-  context: { params: { pincode: string } },
 ) {
   try {
     const auth = await authorizeOpsRequest(getPool(), request, new Date());
     if (!auth.ok) return opsUnauthorizedResponse();
 
-    const pincode = (params.pincode || "").trim();
+    const pincode = (new URL(request.url).searchParams.get("pincode") || "").trim();
     if (!pincode || !/^\d{6}$/.test(pincode)) {
       return NextResponse.json(
         { ok: false, error: "invalid_pincode" },
