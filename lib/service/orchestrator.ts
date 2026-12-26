@@ -1004,7 +1004,8 @@ export async function processOutboxBatch(input: {
       done += 1;
       continue;
     }
-    if (exec.disposition === "terminal_error") {
+    // Give up after 8 tries and hand to a human. Opt-outs keep retrying: they must reach the TMS.
+    if (exec.disposition === "terminal_error" || (row.tries >= 8 && row.action !== "opt_out")) {
       const won = await markOutboxFailedTerminal(db, { id: row.id, claimToken: row.claim_token, error: exec.reason });
       if (!won) continue; // claim was superseded; do not finalize someone else's row
       const lang = await loadConversationLang(db, row.conversation_id);

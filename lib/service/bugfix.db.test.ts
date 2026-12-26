@@ -5,7 +5,9 @@ import { getPool } from "@/lib/db";
 import { resetEnvCacheForTests } from "@/lib/env";
 import { authorizeOpsRequest } from "@/lib/ops-auth-db";
 import { hmacSha256, encryptJson } from "@/lib/security";
-import { handleInboundMessage } from "./orchestrator";
+import { handleInboundMessage, processOutboxBatch } from "./orchestrator";
+import { tenantIdFromApiKey } from "./tms-runtime";
+import type { TmsClient } from "@/lib/tms/client";
 import { releaseConversation, sendDeskMessage, takeoverConversation } from "./ops-actions";
 import { findConversationForPhone } from "./whatsapp";
 
@@ -90,6 +92,22 @@ describe.skipIf(!process.env.DATABASE_URL)("bug fixes (database)", () => {
     expect((await attempt("right-password")).ok).toBe(true);
     for (let i = 0; i < 30; i++) await attempt(`wrong${i}`);
     expect((await attempt("right-password")).ok).toBe(false);
+  });
+
+  it("hands a TMS write to a human after 8 failed tries", async () => {
+    const key = randomUUID();
+    vi.stubEnv("TMS_API_KEY", key);
+    resetEnvCacheForTests();
+    const c = await seed("AWAIT_CONFIRM", { tenantId: tenantIdFromApiKey(key) });
+    await c.db.query(
+      `insert into outbox (tenant_id, ndr_id, awb, conversation_id, kind, action, payload, idempotency_key, tries)
+       values ($1,$2,$2,$3,'outcome','reattempt','{"date":"2026-12-28","slot":"morning"}'::jsonb,$2,7)`,
+      [c.tenantId, c.token, c.id],
+    );
+    const tms = { reattempt: vi.fn().mockRejectedValue(Object.assign(new Error("timeout"), { retryable: true })) };
+    await processOutboxBatch({ db: c.db, now: new Date(), limit: 100, tmsClient: tms as unknown as TmsClient });
+    const row = await c.db.query("select status from outbox where idempotency_key = $1", [c.token]);
+    expect(row.rows[0]?.status).toBe("failed");
   });
 
   it("sends an agent reply to the customer's WhatsApp number", async () => {

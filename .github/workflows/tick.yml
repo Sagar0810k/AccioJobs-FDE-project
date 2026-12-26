@@ -1,0 +1,22 @@
+# Vercel's free cron runs once a day; this runs retries and reminders every 15 minutes.
+# Set repository secrets APP_URL (no trailing slash) and CRON_SECRET. Without them it does nothing.
+name: Tick
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency: tick
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    env:
+      APP_URL: ${{ secrets.APP_URL }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+    steps:
+      - if: env.APP_URL != '' && env.CRON_SECRET != ''
+        run: curl --fail --silent --show-error --max-time 120 -X POST -H "x-cron-secret: $CRON_SECRET" "$APP_URL/api/tick"

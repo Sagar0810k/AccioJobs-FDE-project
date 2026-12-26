@@ -129,7 +129,7 @@ export default function OpsPage() {
     try {
       const headers = opsAuthHeaders(authArg);
       const [convRes, metricsRes] = await Promise.all([
-        fetch("/api/ops/conversations", { headers, cache: "no-store" }),
+        fetch("/api/ops/conversations?limit=100", { headers, cache: "no-store" }),
         fetch("/api/ops/metrics", { headers, cache: "no-store" }),
       ]);
 
