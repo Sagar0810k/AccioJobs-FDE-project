@@ -402,6 +402,10 @@ function handlePostDone(input: HandleMessageInput, base: AgentState): HandleMess
   return reply(next, [confirmText(next.context.date, next.context.slot, next.language)]);
 }
 
+function canSwitchToPrepaid(input: HandleMessageInput): boolean {
+  return input.reasonCode === "COD_NOT_READY" || !/prepaid|online|paid/i.test(input.paymentMode ?? "");
+}
+
 function applyLlmHint(input: HandleMessageInput, base: AgentState): HandleMessageResult | null {
   const hint = input.llm;
   if (!hint || typeof hint.confidence !== "number" || hint.confidence < 0.55) return null;
@@ -409,11 +413,11 @@ function applyLlmHint(input: HandleMessageInput, base: AgentState): HandleMessag
   if (!intent) return null;
   // Rules-first safety: optout/abuse/promise decisions must not come from model.
   if (intent === "optout" || intent === "abuse" || intent === "promise" || intent === "unclear" || intent === "offtopic" || intent === "address") return null;
-  if (intent === "prepaid" && input.reasonCode === "COD_NOT_READY") {
+  if (intent === "prepaid" && canSwitchToPrepaid(input)) {
     if (!capabilityAllowed(input, "payment_mode_prepaid")) return handoff(base, "capability_not_allowed", t(base.language, "handoff"));
     return reply({ ...base, state: "AWAIT_CONFIRM", attempts: 0, context: { ...base.context, actionType: "payment_mode_prepaid" } }, [t(base.language, "confirm_prepaid")]);
   }
-  if (intent === "return" && input.reasonCode === "CUSTOMER_REFUSED") {
+  if (intent === "return") {
     if (!capabilityAllowed(input, "rto")) return handoff(base, "capability_not_allowed", t(base.language, "handoff"));
     return reply({ ...base, state: "AWAIT_CONFIRM", attempts: 0, context: { ...base.context, actionType: "rto" } }, [t(base.language, "confirm_rto")]);
   }
@@ -691,8 +695,8 @@ export function handleMessage(input: HandleMessageInput): HandleMessageResult {
     }
   }
 
-  // COD_NOT_READY: prepaid vs reschedule
-  if (input.reasonCode === "COD_NOT_READY" && (base.state === "AWAIT_INTENT" || base.state === "AWAIT_DETAILS")) {
+  // Prepaid vs reschedule. Any COD delivery can switch, whatever the failure reason.
+  if (canSwitchToPrepaid(input) && (base.state === "AWAIT_INTENT" || base.state === "AWAIT_DETAILS")) {
     const wantsPrepaid = detectPrepaidIntent(text);
     const wantsReschedule = detectRescheduleIntent(text);
     if (wantsPrepaid && !wantsReschedule) {
@@ -729,6 +733,21 @@ export function handleMessage(input: HandleMessageInput): HandleMessageResult {
     if (wantsKeep && !hasDateOrSlot) {
       return reply({ ...base, state: "AWAIT_DETAILS", attempts: 0 }, [t(base.language, "ask_day")]);
     }
+  }
+
+  // A clear cancel request is honoured for any failure reason (still confirmed before any write).
+  if (
+    (base.state === "AWAIT_INTENT" || base.state === "AWAIT_DETAILS") &&
+    detectReturnIntent(text) && !detectKeepIntent(text) && !detectRescheduleIntent(text) &&
+    !hasDateMention(text) && !hasSlotMention(text)
+  ) {
+    if (!capabilityAllowed(input, "rto")) {
+      return handoff(base, "capability_not_allowed", t(language, "handoff"));
+    }
+    return reply(
+      { ...base, state: "AWAIT_CONFIRM", attempts: 0, context: { ...base.context, actionType: "rto" } },
+      [t(base.language, "confirm_rto")],
+    );
   }
 
   const slotNegated = detectSlotNegation(text);

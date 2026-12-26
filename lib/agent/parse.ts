@@ -11,9 +11,9 @@ function hasAny(t: string, patterns: RegExp[]): boolean {
 
 export function detectSlot(text: string): Slot | null {
   const t = norm(text);
-  if (hasAny(t, [/\b(morning|subah)\b/i, /सुबह/, /காலை/])) return "morning";
+  if (hasAny(t, [/\b(morning|mrng|morn|subah)\b/i, /सुबह/, /காலை/])) return "morning";
   if (hasAny(t, [/\b(afternoon|dopahar)\b/i, /दोपहर/, /மதியம்/])) return "afternoon";
-  if (hasAny(t, [/\b(evening|shaam|sham)\b/i, /शाम/, /மாலை/])) return "evening";
+  if (hasAny(t, [/\b(evening|eve|evng|shaam|sham)\b/i, /शाम/, /மாலை/])) return "evening";
   return null;
 }
 
@@ -47,6 +47,15 @@ export function detectOptOut(text: string): boolean {
     /\b(msg|sms|call)\s+mat\s+(karo|karna|bhejo)\b/i,
     /(मैसेज|मेसेज|संदेश)\s*मत\s*(भेज|कर)/,
     /(மெசேஜ்|செய்தி)\s*அனுப்பாதீ/,
+    // "<channel> … don't <send>" in the same clause, whatever words sit in between.
+    /\b(msg|message|messages|sms|call|phone)\b[^,.!?]{0,20}?\b(mat|na)\s+(bhej|kar)\w*/i,
+    /\b(msg|message|messages|sms)\b[^,.!?]{0,12}?\bnahi\s+chahiye\b/i,
+    /\b(no\s+more|no\s+further)\s+(messages?|texts?|sms|calls?)\b/i,
+    /\b(stop|quit)\s+(calling|texting|messaging)\b|\bremove\s+my\s+number\b/i,
+    /(मैसेज|मेसेज|संदेश|फ़ोन|फोन|कॉल)[^,।.!?]{0,20}?\s(मत|न|ना)\s+(भेज|कर)/,
+    /(मैसेज|मेसेज|संदेश)[^,।.!?]{0,12}?नहीं\s+चाहिए/,
+    /(மெசேஜ்|செய்தி|SMS)[^,.!?]{0,12}?(வேண்டாம்|அனுப்பாத)/i,
+    /(அழைக்காதீ|கால்\s*பண்ணாதீ)/,
   ];
   return patterns.some((p) => p.test(raw));
 }
@@ -71,7 +80,7 @@ export function detectPromiseRequest(text: string): boolean {
 
 export function detectPrepaidIntent(text: string): boolean {
   const t = norm(text);
-  return hasAny(t, [/\b(prepaid|pay\s+online|online\s+pay|online\s+payment|upi|card\s+payment|paid\s+online)\b/i, /ऑनलाइन\s*(भुगतान|पेमेंट|पे)/, /ஆன்லைனில்|ஆன்லைன்\s*(பணம்|கட்டண)/]);
+  return hasAny(t, [/\b(prepaid|pay\s+online|online\s+pay|online\s+payment|upi|card\s+payment|paid\s+online|payment\s+link|gpay|google\s+pay|phonepe|paytm|(pay|paying)\s+(by|with|via)\s+card)\b/i, /ऑनलाइन\s*(भुगतान|पेमेंट|पे)/, /ஆன்லைனில்|ஆன்லைன்\s*(பணம்|கட்டண)/]);
 }
 
 export function detectRescheduleIntent(text: string): boolean {
@@ -84,8 +93,19 @@ export function detectRescheduleIntent(text: string): boolean {
 }
 
 export function detectReturnIntent(text: string): boolean {
-  const t = norm(text);
+  const t = norm(text).replace(/’/g, "'");
+  // "don't cancel" / "cancel mat karo" asks for the opposite.
+  if (/\b(don'?t|do not|never)\s+(cancel|return|send\s+(it\s+)?back)\b|\b(cancel|return|wapas)\s+mat\b|(कैंसल|रद्द|वापस)\s+मत/.test(t)) return false;
   return hasAny(t, [
+    /\bnot\s+interested\b/i,
+    /\b(didn'?t|did not|never)\s+(place|make|book)\s+(this|the|that|any|an?)?\s*order\b/i,
+    /\btake\s+(it|this)\s+back\b/i,
+    /\bnahi\s+chahiye\b/i,
+    /\b(never|not|didn'?t|did not|haven'?t)\s+order(ed)?\b/i,
+    /\border\s+(hi\s+)?nahi\s+(kiya|diya)\b/i,
+    /ऑर्डर\s*(ही\s*)?नहीं\s*(किया|दिया)/,
+    /ஆர்டர்\s*(செய்யவில்லை|பண்ணவில்லை)/,
+    /\b(wapas|vapas)\s+(le|lelo|bhej)/i,
     /\b(return|rto|cancel|send\s+back|take\s+back|dont\s+want|don't\s+want|do\s+not\s+want)\b/i,
     /वापस\s*(भेज|कर|ले|दे|चाहिए)/,
     /ரத்து\s*செய்/,
@@ -120,7 +140,7 @@ export function detectPaymentQuestion(text: string): boolean {
   ]);
 }
 
-const DATE_TOKEN_RE = /\b(today|tomorrow|kal|parso|aaj|day\s+after\s+tomorrow|sunday|sun|monday|mon|tuesday|tue|tues|wednesday|wed|thursday|thu|thur|thurs|friday|fri|saturday|sat)\b|(?:कल|परसों|आज|रविवार|सोमवार|मंगलवार|बुधवार|गुरुवार|शुक्रवार|शनिवार|நாளை|நாளைக்கு|இன்று|ஞாயிறு|திங்கள்|செவ்வாய்|புதன்|வியாழன்|வெள்ளி|சனி)/i;
+const DATE_TOKEN_RE = /\b(today|tomorrow|tmrw|tmr|tomorow|tommorow|kal|parso|aaj|day\s+after\s+tomorrow|sunday|sun|monday|mon|tuesday|tue|tues|wednesday|wed|thursday|thu|thur|thurs|friday|fri|saturday|sat)\b|(?:कल|परसों|आज|रविवार|सोमवार|मंगलवार|बुधवार|गुरुवार|शुक्रवार|शनिवार|நாளை|நாளைக்கு|இன்று|ஞாயிறு|திங்கள்|செவ்வாய்|புதன்|வியாழன்|வெள்ளி|சனி)/i;
 const SLOT_TOKEN_RE = /\b(morning|afternoon|evening|subah|dopahar|shaam|sham)\b|(?:सुबह|दोपहर|शाम|காலை|மதியம்|மாலை)/i;
 const NEGATION_TOKEN_RE = /\b(not|no|nahi|nah|never|dont|don't|do\s+not|mat|nakko|nako)\b|(?:नहीं|இல்லை|வேண்டாம்)/i;
 

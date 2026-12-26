@@ -41,7 +41,7 @@ function detectOffset(text: string): number | null {
   const t = text.toLowerCase().trim();
   const has = (re: RegExp) => re.test(t);
   if (has(/\b(day after tomorrow|parso)\b/i) || has(/परसों|நாளை மறுநாள்/)) return 2;
-  if (has(/\b(tomorrow|kal)\b/i) || has(/कल|நாளை/)) return 1;
+  if (has(/\b(tomorrow|tmrw|tmr|tomorow|tommorow|kal)\b/i) || has(/कल|நாளை/)) return 1;
   if (has(/\b(today|aaj)\b/i) || has(/आज|இன்று/)) return 0;
   if (/\bnext week\b/i.test(t)) return 7;
   return null;

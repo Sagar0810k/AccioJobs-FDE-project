@@ -20,6 +20,13 @@ function clean(s: string): string {
 /** Drops the chat around an address: complaints, apologies, "call me on", "pincode". */
 function stripChatter(text: string): string {
   return text
+    .replace(/[\s,.।!]*(?:thank you|thanks|thx|please|pls|धन्यवाद|நன்றி)[\s.!।]*$/i, "")
+    .replace(/^[^,:]{0,30}?\baddress\s*(?:is\b|:|-)\s*/i, "")
+    .replace(/^\s*mera\s+(?:ghar|pata)\s+/i, "")
+    // The digits are already gone, so the word "pincode" left behind is only noise.
+    .replace(/(?:pin\s?code|\bpin\b|पिनकोड|பின்கோடு)(?:\s+(?:is|hai)\b|\s*है)?\s*[:\-]?(?!\s*\d)/gi, " ")
+    .replace(/[\s,.]*\b(?:phone|mobile)(?:\s+(?:number|no))?\.?[\s,.]*$/i, "")
+    .replace(/[\s,.]+$/, "")
     .replace(/^[^.।!]*(?:wrong|missing|galat|गलत|தவறு)[^.।!]*[.।!]\s*/i, "")
     .replace(/^\s*(?:it is|it's|full address|correct address|new address|my address is)\s*[:\-]?\s*/i, "")
     .replace(/(?:sorry|maaf (?:karna|kijiye)|माफ़ कीजिए|माफ कीजिए|மன்னிக்கவும்)[\s,]*(?:है)?/gi, " ")
@@ -42,7 +49,7 @@ export function parseAddressParts(text: string): AddressParts {
   withoutPincode = stripChatter(withoutPincode).trim();
 
   // Landmark markers (en/hinglish/hi/ta)
-  const markerRe = /(near|landmark|ke\s+paas|के\s+पास|அருகில்)\s*[:\-]?\s*(.*)$/i;
+  const markerRe = /(near|landmark(?:\s+is\b)?|ke\s+paas|के\s+पास|அருகில்)\s*[:\-]?\s*(.*)$/i;
   const m = withoutPincode.match(markerRe);
   let landmark: string | null = null;
   let line1Part = withoutPincode;
@@ -64,7 +71,17 @@ export function parseAddressParts(text: string): AddressParts {
     line1Part = line1Part.slice(0, Math.max(0, cut));
   }
 
-  const line1 = clean(line1Part);
+  // No "near": "opposite X" or "X ke peeche" is the landmark, keeping the direction word.
+  if (!landmark) {
+    const parts = line1Part.split(",").map((p) => p.trim()).filter(Boolean);
+    const i = parts.findIndex((p) => /^(?:opp(?:osite|\.)?|behind|beside)\s|\s(?:ke\s+(?:peeche|saamne)|के\s+(?:पीछे|सामने))(?:\s+(?:hai|है))?$/i.test(p));
+    if (i >= 0 && parts.length > 1) {
+      landmark = clean(parts.splice(i, 1)[0] ?? "");
+      line1Part = parts.join(", ");
+    }
+  }
+
+  const line1 = clean(line1Part.replace(/\s+(?:hai|है)\s*(?=,|$)/gi, "")).replace(/[\s.।]+$/, "");
 
   return {
     line1: line1 || null,

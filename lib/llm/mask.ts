@@ -82,6 +82,16 @@ export function maskForLlm(input: unknown): MaskResult {
   masked = masked.replace(/\b(my name is|i am|i'm|this is|mera naam|naam)\s+[\p{L}]+(?:\s+[\p{L}]+)?/giu, "$1 [NAME]");
   masked = masked.replace(/(मेरा नाम|என் பெயர்)\s+\S+/g, "$1 [NAME]");
 
+  // Spelled-out digits in Devanagari and Tamil.
+  for (const w of ["शून्य|एक|दो|तीन|चार|पांच|पाँच|छह|छः|सात|आठ|नौ", "பூஜ்யம்|ஒன்று|இரண்டு|மூன்று|நான்கு|ஐந்து|ஆறு|ஏழு|எட்டு|ஒன்பது"]) {
+    masked = masked.replace(new RegExp(`(?:${w})(?:[\\s,-]+(?:${w})){4,}`, "g"), "[PHONE]");
+  }
+  // Names after an honorific, building names, and directions to a place.
+  masked = masked.replace(/\b(mr|mrs|ms|shri|smt|dr)\.?\s+\p{Lu}\p{L}+(?:\s+\p{Lu}\p{L}+)?/giu, "$1 [NAME]");
+  masked = masked.replace(/(?:\p{Lu}\p{L}+\s+){1,2}(?:Bhawan|Bhavan|Niwas|Nivas|Villa|Apartments?|Tower|Residency|Mandir|Nagar)\b/gu, "[ADDR]");
+  masked = masked.replace(/\b(behind|opposite|beside|next to)\s+[^,.\n]{1,60}/gi, "$1 [ADDR]");
+  masked = masked.replace(/[^,.\n]{1,60}?\s+(ke\s+(?:peeche|saamne|paas)|के\s+(?:पीछे|सामने|पास))/gi, "[ADDR] $1");
+
   masked = masked.replace(EMAIL_RE, "[EMAIL]");
   masked = masked.replace(PHONE_RE, (m) => {
     const digits = m.replace(/\D/g, "");
