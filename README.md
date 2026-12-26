@@ -323,7 +323,7 @@ Live smoke check run on 26 Dec 2026: `/api/health` returned `ok: true`, `db.ok: 
 - **Live text state docs** (generated during verification, complement the screenshots):
   - [docs/images/ops-console-live.txt](./docs/images/ops-console-live.txt) — Ops console queue, metrics, auth, dark mode
   - [docs/images/customer-chat-live.txt](./docs/images/customer-chat-live.txt) — Customer chat flow, quick replies, order summary, confirmation gate
-  - [docs/images/ops-queue-live.txt](./docs/images/ops-queue-live.txt) — Ops queue waiting-time banner, metric cards, 7-day counts, auth
+  - [docs/images/ops-queue-live.txt](./docs/images/ops-queue-live.txt) — Ops queue waiting-time banner, metric cards, date-range counts (7/30/90/All), auth
   - [docs/images/ops-detail-live.txt](./docs/images/ops-detail-live.txt) — Case detail, shipment context (masked), canned replies, AI summary
   - [docs/images/demo-launcher-live.txt](./docs/images/demo-launcher-live.txt) — Demo launcher flow, eval API, sandbox requirements
   - [docs/images/landing-live.txt](./docs/images/landing-live.txt) — Landing page hero, confirmation gate, languages, technical notes

@@ -63,13 +63,13 @@ NETWORK REQUESTS (all 200 on fresh load):
 
 KEY FEATURES VERIFIED:
 ✅ Queue with waiting-time alerts (11 cases waiting, all urgent based on 30m/2h thresholds)
-✅ Metric cards with rescue rate, outcomes, 7-day counts and bars
+✅ Metric cards with rescue rate, outcomes, date-range counts and bars
 ✅ Ops auth card (username/password or shared password fallback)
 ✅ Dark mode toggle present and functional with text colour fixes
 ✅ Navigation (Home/Demo/Ops) all working via header links
 ✅ Awaiting human rows with View links and waiting-time badges (Urgent · 1d 18h etc.)
 ✅ Search box present and filtering works (filters by status/why/language)
-✅ 7-day daily counts with UTC dates and outcome breakdown tokens
+✅ Date-range daily counts (7/30/90/All) with UTC dates and outcome breakdown tokens
 ✅ Auto-refresh every 30s keeps data current
 
 API ENDPOINTS USED:

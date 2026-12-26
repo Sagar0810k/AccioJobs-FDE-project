@@ -60,7 +60,7 @@ ERRORS: None (console clean except prior probe attempt 401)
 
 KEY FEATURES VERIFIED:
 ✅ Queue with waiting-time alerts (11 cases waiting, all urgent)
-✅ Metric cards with rescue rate, outcomes, 7-day counts
+✅ Metric cards with rescue rate, outcomes, date-range counts and bars
 ✅ Ops auth card (username/password or shared password)
 ✅ Dark mode toggle present and functional
 ✅ Navigation (Home/Demo/Ops) all working
