@@ -2,7 +2,7 @@ LANDING PAGE — LIVE STATE (vercel.app, incognito-verified)
 ===========================================================
 
 URL: https://acciojobs-fde-project.vercel.app/
-Last verified: 2026-12-25 (this session)
+Last verified: 2026-12-26 (live re-check)
 
 PAGE TITLE: "Dellivery NDR Rescue"
 

@@ -4,13 +4,21 @@ A 10–20 minute walkthrough of the live pilot, plus a 3-minute lightning path. 
 
 ## Screens at a glance
 
-| Customer chat | Ops queue |
+| Customer chat | Ops queue metrics |
 |---|---|
 | ![Customer chat](images/customer-chat.png) | ![Ops queue](images/ops-queue.png) |
 
-| Ops detail + timeline | Takeover + shipment context |
+| Ops detail + shipment context | Takeover + canned replies + AI summary |
 |---|---|
 | ![Conversation detail](images/ops-detail.png) | ![Takeover](images/ops-takeover.png) |
+
+| Queue + waiting-time alerts | Analytics (7-day + outcomes) |
+|---|---|
+| ![Queue list](images/ops-queue-list.png) | ![Analytics](images/ops-analytics.png) |
+
+| Ops login | Ops dark mode |
+|---|---|
+| ![Ops login](images/ops-login.png) | ![Ops dark mode](images/ops-console-dark.png) |
 
 | Demo launcher | Landing |
 |---|---|
@@ -21,11 +29,11 @@ A 10–20 minute walkthrough of the live pilot, plus a 3-minute lightning path. 
 1. **Live app + health**
    - App: https://acciojobs-fde-project.vercel.app/
    - Health: https://acciojobs-fde-project.vercel.app/api/health
-   - Expect `{"ok":true,"db":{"ok":true},...}` and `ENABLE_EVAL_HOOKS:true` if doing the curl eval flow.
-2. **Enable eval hooks first (currently `false` on live):**
-   - Vercel → Project → Settings → Environment Variables → Production → `ENABLE_EVAL_HOOKS=true` → Save → **Redeploy** latest deployment.
-   - Without this, `POST /api/eval/*` returns `404`, which is the safe default.
-   - Runbook: [docs/scheduler.md](./scheduler.md#enable-eval-hooks-manual-current-live-value-is-false).
+   - Expect `{"ok":true,...,"env":{"ENABLE_EVAL_HOOKS":true},"db":{"ok":true}}` (verified 26 Dec 2026).
+2. **Eval hooks are already ON on live (`ENABLE_EVAL_HOOKS=true`):**
+   - To disable after the demo: Vercel → Project → Settings → Environment Variables → Production → `ENABLE_EVAL_HOOKS=false` → Save → **Redeploy**.
+   - When off, `POST /api/eval/*` returns `404` (safe default).
+   - Runbook: [docs/scheduler.md](./scheduler.md#enable-or-disable-eval-hooks-current-live-value-is-true).
 3. **Have these ready (never show or commit values):**
    - `BASE=https://acciojobs-fde-project.vercel.app`
    - `OPS_PASSWORD` (ops console login)
@@ -107,7 +115,7 @@ Talk track:
 
 ## 4) Ops console: why, timeline, takeover (3–4 min)
 
-1. Open `/ops`; enter `OPS_PASSWORD` (sent as `x-ops-password` header, stored in `sessionStorage` for the tab).
+1. Open `/ops`; enter a named agent from `OPS_AGENT_USERS` (username + password) or leave username blank and enter the shared `OPS_PASSWORD` (stored in `sessionStorage` for the tab; 12h bearer session).
 2. Show metrics + exception-first tabs: **Needs human**, **Waiting**, **Rescued**, **RTO**, **All**.
 3. Open the conversation just created via **View**.
 4. Show:
@@ -123,6 +131,27 @@ curl -s "$BASE/api/ops/conversations?limit=10" -H "x-ops-password: $OPS_PASSWORD
 ```
 
 Talk track: the desk can always see **why** — which rule or model step fired, whether a write is pending/retrying/failed, and when a human took over.
+
+### Optional: mock channels and voice (no provider creds needed)
+
+With an ops session token (`$TOKEN` from `POST /api/ops/auth/login`) or shared `OPS_PASSWORD`:
+
+```bash
+# Simulate a WhatsApp or Telegram inbound through the real agent; replies are captured, nothing leaves the server
+curl -s -X POST "$BASE/api/ops/simulate" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"channel":"telegram","from":"12345","text":"kal subah"}'
+
+# Pincode serviceability (pilot list)
+curl -s "$BASE/api/pincode?pincode=110001" -H "Authorization: Bearer $TOKEN"
+
+# Twilio voice (mock MOCK... call result until TWILIO_* env vars are set)
+curl -s -X POST "$BASE/api/voice" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"to":"+919999999999"}'
+```
+
+Telegram (`/api/webhooks/telegram`) and WhatsApp (`/api/webhooks/whatsapp`) webhooks stay `404` until their env vars are configured; both adapters are tested with mocks and dedupe by `tg:<update_id>` / `wa:<id>`.
 
 ## 5) Safety behaviors (3 min)
 
@@ -198,13 +227,14 @@ Point to tests/proof for:
 - [ ] Refund/discount text refused with no promise
 - [ ] Takeover + reply + release works
 - [ ] Supabase `cron.job_run_details` shows `succeeded` and `net._http_response` shows `200`
+- [ ] Optional: `POST /api/ops/simulate` returns captured replies for `telegram`/`whatsapp`; `GET /api/pincode?pincode=110001` returns `serviceable:true` (ops auth); `POST /api/voice` returns a mock call result
 - [ ] No secrets/PII shown in screen, logs, or docs
 
 ## Troubleshooting
 
 | Symptom | Fix |
 |---|---|
-| Eval `404 not_found` | Set `ENABLE_EVAL_HOOKS=true` in Vercel Production and **redeploy** |
+| Eval `404 not_found` | Flag is off (set `ENABLE_EVAL_HOOKS=true` in Vercel Production and **redeploy**) or the AWB is not in the sandbox |
 | Eval `404` for AWB | Check sandbox AWB; request body needs `awb` + `tms_api_key` |
 | Eval `500 eval_start_failed` | Verify TMS sandbox key/URL and server logs (no secrets printed) |
 | Tick `401` | Vercel/`.env.local` `CRON_SECRET` mismatch with Supabase Vault secret; update both and rerun `node scripts/setup-tick-cron.mjs` |

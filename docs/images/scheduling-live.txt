@@ -38,9 +38,10 @@ LIVE VERIFICATION (from this session):
 - `/api/tick` with the configured secret returned `200`
 - The Supabase `pg_cron` job fired and received HTTP `200` from `/api/tick`
 - Customer chat and ops screens were checked in a browser (screenshots above)
-- All 57 test files pass (364 tests)
+- All 61 test files resolved: 58 pass + 3 DB-gated suites skip without DATABASE_URL (366 tests pass, 14 skipped; verified 2026-12-26)
 - `npm run typecheck` clean
 - `npm run build` (Next 16.5.3) succeeds
+- 2026-12-26: `/api/health` shows `ENABLE_EVAL_HOOKS: true`; migrations 001–008 applied (telegram_links live); `/api/pincode` and `/api/voice` return 401 without ops auth; `/api/webhooks/telegram` POST returns 404 while `TELEGRAM_*` unset
 
 CRON SECRET MANAGEMENT:
 ----------------------------------------------------------------

@@ -2,7 +2,7 @@ OPS QUEUE — LIVE STATE (vercel.app, incognito-verified)
 ========================================================
 
 URL: https://acciojobs-fde-project.vercel.app/ops
-Last verified: 2026-12-25 (this session)
+Last verified: 2026-12-26 (live re-check)
 
 PAGE LAYOUT:
 - Header: "Dellivery NDR Rescue" with Brand, Home, Demo, Refresh, Sign out, Ops console link, DarkModeToggle

@@ -97,10 +97,12 @@ Never run `select * from vault.secrets` or print decrypted secrets in logs/scree
 
 Vercel automatically sends `Authorization: Bearer <CRON_SECRET>` for its own cron requests when `CRON_SECRET` is set. The daily Vercel cron in `vercel.json` needs no code change; leave it as a fallback.
 
-### Enable eval hooks (manual, current live value is `false`)
+### Enable or disable eval hooks (current live value is `true`)
+
+Live `/api/health` reports `ENABLE_EVAL_HOOKS: true` (verified 26 Dec 2026); `/api/eval/conversations` rejects `{}` with `400`. To turn hooks off after a demo window:
 
 1. Vercel Dashboard → Project → **Settings → Environment Variables** → **Production**
-2. Set `ENABLE_EVAL_HOOKS=true`
+2. Set `ENABLE_EVAL_HOOKS=false` (or remove it; default is `false`)
 3. Save, then **Deployments → latest → Redeploy** (existing deployments keep old env values)
 4. Verify:
 
@@ -110,9 +112,9 @@ curl -i -X POST https://acciojobs-fde-project.vercel.app/api/eval/conversations 
 ```
 
 - `400 {"ok":false,"error":"invalid_request"}` → hooks enabled (empty body rejected)
-- `404 {"ok":false,"error":"not_found"}` → still disabled
+- `404 {"ok":false,"error":"not_found"}` → hooks disabled
 
-Do **not** set `ENABLE_EVAL_HOOKS=true` on untrusted/long-lived public environments without monitoring; eval routes are rate-limited and never echo `tms_api_key`, but they are not separately secret-authenticated.
+To re-enable, set `ENABLE_EVAL_HOOKS=true` and redeploy; confirm with the same curl. Do **not** leave `ENABLE_EVAL_HOOKS=true` on untrusted/long-lived public environments without monitoring; eval routes are rate-limited and never echo `tms_api_key`, but they are not separately secret-authenticated.
 
 ### Rotating `CRON_SECRET` or changing the tick URL
 
@@ -140,8 +142,11 @@ The daily Vercel cron fallback remains. To re-enable, run `node scripts/setup-ti
 
 | Variable | Effect |
 |---|---|
-| `ENABLE_EVAL_HOOKS=true` | Exposes `POST /api/eval/conversations` and `POST /api/eval/conversations/[id]/messages`; off → `404` |
+| `ENABLE_EVAL_HOOKS=true` | Exposes `POST /api/eval/conversations` and `POST /api/eval/conversations/[id]/messages`; off → `404` (live: `true`) |
 | `CRON_SECRET` | Protects `/api/tick` and `/api/webhooks/tms` (header/bearer only; query-secret rejected on tick, legacy fallback on webhook only) |
-| `OPS_PASSWORD` | Protects `/api/ops/*` via `x-ops-password`, Bearer, or Basic auth |
+| `OPS_PASSWORD` | Shared ops login fallback (named agents via `OPS_AGENT_USERS` / `ops_users` sessions preferred) |
 | `ENCRYPTION_KEY` | Required for fail-closed encryption/hash of tenant keys, PII, and outbox payloads; do not rotate without a data migration plan |
 | `LLM_*` | Optional fallback provider; rules-only works with these unset |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` | Optional; both enable `POST /api/webhooks/telegram` (404 otherwise). Telegram send helper is mock/quiet without the token |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | Optional; all three enable real Twilio voice calls, otherwise `/api/voice` returns mock `MOCK…` results |
+| `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | Optional; all four enable `/api/webhooks/whatsapp` |

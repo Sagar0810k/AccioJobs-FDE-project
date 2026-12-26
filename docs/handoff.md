@@ -231,3 +231,54 @@ Not done / manual actions remaining:
 
 Questions:
 - None blocking.
+
+---
+
+## [layer 13] main -> user (Telegram, Twilio voice, mock channels, DB tests)
+
+Changed:
+- Telegram bot: `lib/telegram/index.ts` (`sendTelegramText` mock/no-op without `TELEGRAM_BOT_TOKEN`; `processTelegramUpdate` handles `/start <public_token>` → upsert `telegram_links`, replays last non-customer message, private chats only, `tg:<update_id>` dedupe, orchestrator, Bot API replies) + `POST /api/webhooks/telegram` (404 unless both `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET`; timing-safe `x-telegram-bot-api-secret-token`, 403 on mismatch).
+- Twilio voice: `lib/twilio/index.ts` (`startCall`/`getCall` over REST `Calls.json`/`Calls/{sid}.json`, Basic auth, `<Response><Say>…</Say></Response>` TwiML, no SDK; mock `MOCK…` results until `TWILIO_ACCOUNT_SID`/`TWILIO_AUTH_TOKEN`/`TWILIO_FROM_NUMBER` set) + `POST/GET /api/voice` behind ops auth (E.164 `to` + callSid validation, 400/401/502).
+- Mock simulator: `POST /api/ops/simulate` (ops auth; `{channel:"whatsapp"|"telegram", from, text}` runs the real inbound handlers with a capturing `fetch`, sends nothing externally, returns `{ok:true, mock:true, replies}`).
+- Ops-auth pincode route `GET /api/pincode?pincode=` (6-digit check against pilot list `110001`–`110010`, `400001`–`400010`, `560001`–`560010`; 400/401).
+- Migration `008_telegram_links.sql` (+ Supabase mirror `20261225000800_telegram_links.sql`) adding `telegram_links(chat_id, conversation_id)`; applied to live Supabase via `npm run db:migrate` (verified `schema_migrations` lists `001`–`008`).
+- Cleanup: deleted `lib/agent/pincode-service.ts`, `lib/brand/index.ts`, unused `sendDeskMessageToWhatsApp` in `lib/service/ops-actions.ts`, and stray `build.log`/`test.log`; trimmed `lib/telegram`/`app/api/voice`/`app/api/pincode` dead code; fixed `lib/twilio/index.test.ts`; fixed outdated DB test expectations in `lib/service/orchestrator.db.test.ts`; WhatsApp inbound lookup adds `+<digits>` hash candidate; address update requires complete `line1 && landmark && city && pincode`.
+- `.env.example` documents `TELEGRAM_*` and `TWILIO_*`.
+
+Check with:
+- `npm run lint`
+- `npm run typecheck`
+- `npm test` (61 test files: 58 passed + 3 DB-gated suites skip without `DATABASE_URL`; 366 passed, 14 skipped)
+- `npm run build`
+- `npm run db:migrate` (live DB now has `001`–`008`)
+- Live smoke: `/api/health` ok (`db.ok:true`); `/api/pincode` and `/api/voice` return `401` unauthenticated; `/api/ops/simulate` returns `405` on GET; `POST /api/webhooks/telegram` returns `404` while `TELEGRAM_*` unset.
+
+Not done / manual actions remaining:
+- Provider credentials (`TELEGRAM_*`, `TWILIO_*`) not set in Vercel; adapters stay mock/capture until configured.
+
+Questions:
+- None blocking.
+
+---
+
+## [layer 14] main -> user (live screenshots, diagrams, docs refresh)
+
+Changed:
+- Captured live screenshots from `https://acciojobs-fde-project.vercel.app/` in light + dark mode (landing, customer chat confirm/order/dark, ops login/queue/analytics/queue-list/dark/detail/takeover, demo launcher + form) and copied into `docs/images/` (14 PNGs total).
+- Updated `README.md`: screenshot gallery, env table (`TELEGRAM_*`, `TWILIO_*`, eval flag live `true`), routes (`/api/webhooks/telegram`, `/api/pincode`, `/api/voice`, `/api/ops/simulate`), migrations `001`–`008`, test counts (61 files: 58 pass + 3 skip; 366/14), feature status rows, live smoke note, docs list incl. `docs/timeline-report.md`, removed duplicate AI-usage paragraph.
+- Updated `ARCHITECTURE.md`: status 26 Dec, eval hooks enabled live, layer boundaries (`lib/whatsapp`, `lib/telegram`, `lib/twilio`, `lib/ops`, `lib/brand`), channels & mock mode section, migrations `001`–`008`, `telegram_links`/`rate_limit_buckets`/`ops_*` tables, trade-offs/known limits.
+- Updated `docs/demo.md` (new screenshot grid, eval hooks already ON, named-agent login, mock-channel/voice/pincode demo block, checklist), `docs/scheduler.md` (eval hooks live `true` + enable/disable runbook, env table), `docs/handover.md` (status, manual actions, migrations, channels, post-checklist additions), `docs/diagrams.md` (fresh mermaid flows: rescue loop, ops auth + lockout, eval gating, channel fan-in, timeline, architecture; asset tables), `docs/timeline-report.md` (filled from git history: 88 commits, +41,272/−4,271, 535 file changes across 22–26 Dec 2026), `docs/codebase-knowledge.md` (26 Dec refresh incl. new channels/routes/migrations/tests), `docs/images/architecture-live.txt`/`scheduling-live.txt` live-state refresh, `docs/discovery.md` out-of-scope note.
+- Updated SVG diagrams: `docs/images/architecture.svg` (routes `/api/pincode` `/api/voice` `/api/ops/simulate` `/api/webhooks/*`, new tables incl. `telegram_links`, ops auth, channel footer), `docs/images/scheduling.svg` (env-gated mock channel note); validated all 3 SVGs as well-formed XML.
+
+Check with:
+- XML parse check on `docs/images/{architecture,scheduling,one-turn-flow}.svg`
+- Stale-string scan across `*.md` + `docs/images/*-live.txt` (no `currently false`, `001`–`006`/`007` ranges, `57 test files`, `364`, `future` channels)
+- Image reference check: every `docs/images/*.png` linked from README/docs exists
+- Live `/api/health` recorded (`ok:true`, `ENABLE_EVAL_HOOKS:true`, `db.ok:true`)
+
+Not done / manual actions remaining:
+- GitHub Actions CI status still unchecked from this shell.
+- Real provider credentials remain optional/manual in Vercel.
+
+Questions:
+- None blocking.

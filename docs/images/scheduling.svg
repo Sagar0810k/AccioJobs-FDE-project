@@ -90,7 +90,7 @@
   <text class="t" x="586" y="422">Atomic claim update … returning;</text>
   <text class="t" x="586" y="440">skips opted-out, human-mode, done,</text>
   <text class="t" x="586" y="458">locked or recently inbound chats.</text>
-  <text class="t" x="586" y="476">Telegram/WhatsApp delivery is future.</text>
+  <text class="t" x="586" y="476">WhatsApp/Telegram: env-gated, mock.</text>
 
   <rect class="card" x="830" y="354" width="326" height="132"/>
   <text class="h" x="848" y="382">4 · Keepalive + health</text>

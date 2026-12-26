@@ -1,10 +1,12 @@
-DELLIVERY NDR RESCUE ARCHITECTURE — LIVE STATE (as of 2026-12-25)
+DELLIVERY NDR RESCUE ARCHITECTURE — LIVE STATE (as of 2026-12-26)
 ================================================================
 
 CURRENT LAYER STATUS:
-- Layers 1–11 are implemented for the pilot scope
-- Eval hooks present behind ENABLE_EVAL_HOOKS (currently false on live deployment)
+- Layers 1–11 + all 15 checklist follow-ups are implemented for the pilot scope
+- Eval hooks enabled behind ENABLE_EVAL_HOOKS (live /api/health reports true, verified 2026-12-26)
 - Tick scheduling live via Supabase pg_cron every minute, with daily Vercel cron fallback
+- Channel adapters (WhatsApp, Telegram, Twilio voice) env-gated; mock/capture until credentials
+- Migrations 001–008 applied on live DB (008 = telegram_links)
 
 SYSTEM DIAGRAM (Mermaid flowchart):
 ----------------------------------------------------------------
@@ -200,6 +202,9 @@ ADDITIONAL TABLES:
 - sync_state (pagination cursor)
 - keepalive_pings (kept near-empty)
 - schema_migrations (runner ledger)
+- rate_limit_buckets + take_rate_limit() (shared hashed rate limits)
+- ops_users / ops_sessions / ops_login_attempts (named agent logins, 12h sessions, lockout audit)
+- telegram_links (Telegram chat_id → conversation_id)
 
 PROTECTION AT REST (condensed):
 ----------------------------------------------------------------
@@ -218,7 +223,8 @@ TRADE-OFFS (from architecture doc):
 | Polling + webhook trigger | Simple, recovers missed webhooks | Small sync delay |
 | Postgres as queue/rate limiter | One service, transactional with product data | Limited throughput vs dedicated queue |
 | Handoff on doubt | Fewer wrong writes | More desk work |
-| Tokenized chat link instead of WhatsApp | No channel dependency for pilot | No real WhatsApp/SMS delivery yet |
+| Tokenized chat link as default channel | No provider dependency for pilot | WhatsApp/Telegram/Twilio adapters need real credentials to go live |
+| Postgres rate limits (take_rate_limit) | One store, transactional, hashed keys | Slower than in-memory under heavy load |
 
 LIVE VERIFICATION NOTES (from this session):
 ----------------------------------------------------------------
@@ -226,10 +232,14 @@ LIVE VERIFICATION NOTES (from this session):
 - /api/tick with configured secret returns 200
 - Supabase pg_cron job fires and receives HTTP 200 from /api/tick
 - Customer chat and ops screens checked in browser
-- All 57 test files pass (364 tests)
+- All 61 test files resolved: 58 pass + 3 DB-gated suites skip without DATABASE_URL (366 tests pass, 14 skipped; verified 2026-12-26)
 - npm run typecheck clean
 - npm run build (Next 16.5.3) succeeds
 - Dark mode text colour fixes applied (dark:text-gray-800 overrides)
 - Ops auth: shared password fallback + named agent login working
 - AI summary: env-gated, masked, schema-checked, usage logged
 - WhatsApp: env-gated webhook, HMAC signature, phone-hash mapping
+- Telegram: env-gated webhook (404 live until TELEGRAM_* set), /start <token> linking via telegram_links, tg:<update_id> dedupe
+- Twilio voice: ops-auth /api/voice with REST <Say>, mock MOCK... results until TWILIO_* set
+- Mock simulator: POST /api/ops/simulate (ops auth) captures replies; pincode API GET /api/pincode (ops auth, 401 without auth live)
+- Live 26 Dec 2026: /api/health ok:true, ENABLE_EVAL_HOOKS:true, db.ok:true; migrations 001–008 applied

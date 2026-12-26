@@ -38,6 +38,10 @@
 | Shared rate limits | DB-backed `take_rate_limit` buckets used by chat, eval and login routes; hashed keys; fails closed with 503. |
 | AI ops summary | Env-gated (`ENABLE_AI_SUMMARY=true` + `LLM_*`): masked messages only, strict zod schema, promise guard, usage logged, stored as `ai_summary` event. |
 | WhatsApp Cloud API | Env-gated webhook (GET verify handshake, HMAC signature check, inbound text parse), phone-hash → conversation mapping, `wa:<id>` dedupe, orchestrator replies sent via Graph API. |
+| Telegram bot | Env-gated webhook (`TELEGRAM_BOT_TOKEN` + `TELEGRAM_WEBHOOK_SECRET`, timing-safe secret header): `/start <public_token>` links a private chat via `telegram_links` (migration `008`), `tg:<update_id>` dedupe, replies through the Bot API; mock mode (nothing leaves the server) until the token is set. |
+| Twilio voice | Ops-auth `POST /api/voice` starts a `<Say>` call via Twilio REST (no SDK), `GET /api/voice?callSid=` reads status; mock mode until `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` / `TWILIO_FROM_NUMBER` are all set. |
+| Mock channel simulator | Ops-auth `POST /api/ops/simulate` runs WhatsApp or Telegram inbound through the real agent and captures outgoing replies without contacting Meta or Telegram. |
+| Pincode API + brand config | Ops-auth `GET /api/pincode?pincode=110001` checks a 6-digit pincode against the pilot list; `lib/brand/config.ts` exposes `BrandConfig` (allowed actions, tone, restricted words, `costPerRescue` ₹150, date/number formats) + `getBrandConfigWithOverrides` and `brandConfigToForm`. |
 
 ## Status
 
@@ -54,10 +58,11 @@
 | Tick + reminders + keepalive | Done | One reminder max, opt-out guarded; Supabase `pg_cron` every minute + Vercel daily fallback |
 | Ops console + customer chat + demo | Done | Live UI, takeover/release, metrics, PII-hidden shipment view |
 | Eval harness + CI + docs | Done | 25/25 pure-rule adversarial cases; GitHub Actions workflow; docs with screenshots/diagrams |
+| Checklist + channels | Done | All 15 checklist items complete; WhatsApp/Telegram/Twilio adapters env-gated (mock without creds), pincode API, brand/cost config, migration `008` |
 
 | Out of scope / partial | Notes |
 |---|---|
-| Real WhatsApp/SMS credentials | WhatsApp Cloud API adapter/webhook code is config-gated and tested with mocks; no production Meta creds are shipped, and SMS is not integrated. Pilot still uses tokenized chat links. |
+| Real provider credentials | WhatsApp Cloud API, Telegram bot and Twilio voice adapters are implemented and env-gated (mock/capture mode until credentials are set; live Telegram webhook returns `404` until `TELEGRAM_*` is configured). No production Meta/Telegram/Twilio credentials are shipped. Pilot still works through tokenized chat links. |
 | Payment collection | TMS sends the prepaid link; app only records the payment-mode outcome |
 | Refunds/discounts/exact-time promises | Deliberately refused by templates |
 | Message history encryption at rest | Message bodies stay in Postgres for ops history; PII is masked from LLM/logs and outbox payloads are encrypted |
@@ -65,23 +70,45 @@
 
 ## Live screens
 
+All screenshots were captured from the live deployment on 26 Dec 2026, with the browser session in light or dark mode.
+
+### Landing
+
+| Light | Dark |
+|---|---|
+| ![Dellivery NDR Rescue landing page](docs/images/landing.png) | ![Dellivery NDR Rescue landing page, dark mode](docs/images/landing-dark.png) |
+
 ### Customer chat
 
 The customer sees plain, localized messages, one question at a time, with a clear confirmation before any TMS write.
 
-![Customer chat](docs/images/customer-chat.png)
+![Customer chat confirmation](docs/images/customer-chat.png)
+
+| Chat with quick replies (handoff case) | Chat dark mode |
+|---|---|
+| ![Customer chat with quick replies](docs/images/customer-chat-order.png) | ![Customer chat dark mode](docs/images/customer-chat-dark.png) |
 
 ### Ops console
 
-![Ops queue](docs/images/ops-queue.png)
+| Login | Queue metrics |
+|---|---|
+| ![Ops login](docs/images/ops-login.png) | ![Ops queue metrics](docs/images/ops-queue.png) |
 
-![Ops conversation detail](docs/images/ops-detail.png)
+![Ops analytics: 7-day chart and outcomes](docs/images/ops-analytics.png)
 
-![Ops takeover and shipment context](docs/images/ops-takeover.png)
+| Queue, waiting-time banner and rows | Console dark mode |
+|---|---|
+| ![Ops queue with waiting-time alerts](docs/images/ops-queue-list.png) | ![Ops console dark mode](docs/images/ops-console-dark.png) |
+
+| Case detail and masked shipment context | Takeover, canned replies and AI summary |
+|---|---|
+| ![Ops conversation detail](docs/images/ops-detail.png) | ![Ops takeover](docs/images/ops-takeover.png) |
 
 ### Demo launcher
 
-![Demo launcher](docs/images/demo-launcher.png)
+| Launcher | Sandbox form |
+|---|---|
+| ![Demo launcher](docs/images/demo-launcher.png) | ![Demo launcher form](docs/images/demo-launcher-form.png) |
 
 ## Architecture
 
@@ -125,7 +152,7 @@ npm test
 npm run build
 ```
 
-Apply migrations with `npm run db:migrate` (advisory lock + `schema_migrations` ledger). Current migrations are `001`–`007` (`007` adds shared rate-limit buckets, ops users/sessions, and login attempt audit).
+Apply migrations with `npm run db:migrate` (advisory lock + `schema_migrations` ledger). Current migrations are `001`–`008`: `007` adds shared rate-limit buckets (`take_rate_limit`), ops users/sessions, and login attempt audit; `008` adds `telegram_links` (`chat_id → conversation_id`).
 
 ## Environment variables
 
@@ -138,12 +165,14 @@ Apply migrations with `npm run db:migrate` (advisory lock + `schema_migrations` 
 | `LLM_BASE_URL` | Optional | OpenAI-compatible (or Gemini-compatible) model endpoint |
 | `LLM_API_KEY` | Optional | Model provider API key |
 | `LLM_MODEL` | Optional | Model name; fallback stays off without full LLM config |
-| `ENABLE_EVAL_HOOKS` | Yes for eval demos | `true` exposes `/api/eval/*`; anything else returns 404 |
+| `ENABLE_EVAL_HOOKS` | Yes for eval demos | `true` exposes `/api/eval/*`; anything else returns 404. Live deployment currently reports `true` on `/api/health` |
 | `CRON_SECRET` | Yes for tick/webhook | 32+ random bytes. Protects `/api/tick` and `/api/webhooks/tms`; also stored in Supabase Vault for `pg_cron` |
 | `OPS_PASSWORD` | Yes for ops | Shared ops console password fallback; sent as `x-ops-password`, `Authorization: Bearer`, or Basic auth. Also still used by scripts/tests |
 | `OPS_AGENT_USERS` | Optional | Named agents for `/ops` login as `username:password[:Display Name]`, comma/newline separated. Bootstrapped into `ops_users` on login (existing usernames untouched); `ops_sessions` bearer tokens last 12h |
 | `ENABLE_AI_SUMMARY` | Optional | `true` (plus `LLM_*`) enables the ops case-detail AI summary button; anything else returns 404 |
 | `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | Optional | Enable `/api/webhooks/whatsapp` (GET verify handshake + POST HMAC signature check + Graph API replies). All four are required; otherwise the webhook returns 404 |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` | Optional | Enable `POST /api/webhooks/telegram` (`x-telegram-bot-api-secret-token` checked timing-safe) and Telegram Bot API replies. Both required; otherwise the webhook returns 404. `lib/telegram` send helper is a no-op mock until `TELEGRAM_BOT_TOKEN` is set |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | Optional | Enable real Twilio voice calls for ops-auth `/api/voice` (`<Say>` TwiML via Twilio REST). All three required; otherwise `lib/twilio` returns mock `MOCK…` call results without network calls |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Optional | Reserved for Supabase SSR helpers; the pilot API routes use `DATABASE_URL` |
 
 Never commit `.env.local` or paste real secrets into docs/issues. Generate `CRON_SECRET` with `openssl rand -hex 32` (or any 32+ byte random value) and keep it identical in Vercel and the local env used by the scheduler script.
@@ -156,17 +185,17 @@ Never commit `.env.local` or paste real secrets into docs/issues. Generate `CRON
 | Demo launcher | Open `/demo` |
 | Health | Open `/api/health` |
 | Customer chat | Open a conversation's `/c/<public_token>` link |
-| Eval routes | Available only after setting `ENABLE_EVAL_HOOKS=true` in Vercel (the live deployment currently has it off → 404) |
+| Eval routes | Live deployment has `ENABLE_EVAL_HOOKS=true` (confirmed by `/api/health` on 26 Dec 2026); routes return 404 if set to anything else |
 
 ## Try eval routes with curl
 
-Eval hooks are **off on the live deployment right now** (`ENABLE_EVAL_HOOKS=false`). To enable:
+Eval hooks are **enabled on the live deployment right now** (`/api/health` returns `ENABLE_EVAL_HOOKS: true`; verified 26 Dec 2026). To disable after a demo window:
 
-1. Vercel Dashboard → Project → **Settings → Environment Variables** → Production → set `ENABLE_EVAL_HOOKS=true`.
+1. Vercel Dashboard → Project → **Settings → Environment Variables** → Production → set `ENABLE_EVAL_HOOKS=false` (or remove it).
 2. Redeploy (or run `vercel env add ENABLE_EVAL_HOOKS production` and `vercel --prod`).
-3. Confirm `/api/eval/conversations` no longer returns 404.
+3. Confirm `/api/eval/conversations` returns 404 again.
 
-Then run the real sandbox flow:
+With hooks enabled, run the real sandbox flow:
 
 ```bash
 BASE=https://acciojobs-fde-project.vercel.app
@@ -237,21 +266,25 @@ The script idempotently installs `pg_cron`/`pg_net`, stores `CRON_SECRET` in Sup
 | `POST /api/ops/conversations/[id]/summary` | Ops auth + `ENABLE_AI_SUMMARY=true` | Masked, schema-checked LLM summary stored as an event (404 when off, 503 if LLM unavailable) |
 | `GET /api/ops/metrics` | Ops auth | Contacted, resolved, rescued, handoff, rescue rate, avg resolution, 7-day daily counts, outcomes, token/cost metrics |
 | `GET`/`POST /api/webhooks/whatsapp` | Env-gated + Meta HMAC signature | Webhook verify handshake / inbound text → phone-hash conversation mapping → orchestrator → Cloud API reply |
+| `POST /api/webhooks/telegram` | Env-gated (`TELEGRAM_BOT_TOKEN` + `TELEGRAM_WEBHOOK_SECRET`) + timing-safe `x-telegram-bot-api-secret-token` | `/start <public_token>` links a private chat (`telegram_links`); inbound text → orchestrator → Bot API reply; dedupes `tg:<update_id>`; 404 when env vars unset |
+| `GET /api/pincode` | Ops auth | Validate 6-digit pincode → `{ ok, serviceable, pincode }` against the pilot serviceability list (400 invalid, 401 unauthenticated) |
+| `GET`/`POST /api/voice` | Ops auth | `POST { to, message? }` starts a Twilio `<Say>` call; `GET ?callSid=` reads status. Returns mock `MOCK…` results until all `TWILIO_*` are set; 502 on provider error |
+| `POST /api/ops/simulate` | Ops auth | Mock inbound `{ channel: "whatsapp"\|"telegram", from, text }`: runs the real agent and captures replies without sending to Meta or Telegram |
 
 ## Tests, evals and CI
 
 ```bash
 npm run lint
 npm run typecheck
-npm test        # 57 test files + evals/eval-harness.test.ts (DB-gated tests skip without DATABASE_URL)
+npm test        # 61 test files: 58 pass + 3 DB-gated suites skip without DATABASE_URL (366 tests pass, 14 skipped)
 npm run build
 ```
 
 - `evals/eval-harness.test.ts` — **25/25 pure-rule adversarial cases with the LLM disabled**, including STOP/opt-out variants, abuse vs actionable requests, negation, Sunday/out-of-range dates, slot-over guard, confirmation conflicts, address/pincode checks, prepaid/RTO flows, no-promise refusal, emoji/unknown handoff, post-DONE change, Hinglish/Hindi/Tamil confirmations.
-- Unit + fake-TMS + DB-gated integration tests cover retry/backoff/429/timeout, lost-response retry with one booking, duplicate `client_id` dedupe, tenant-scoped outbox decrypt failures, pincode binding, webhook auth, and ops auth.
+- Unit + fake-TMS + DB-gated integration tests cover retry/backoff/429/timeout, lost-response retry with one booking, duplicate `client_id` dedupe, tenant-scoped outbox decrypt failures, pincode binding, webhook auth, ops auth, WhatsApp/Telegram inbound mapping, Twilio mock calls, and the channel simulator.
 - CI: [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) runs install → lint → typecheck → tests → build on push/PR to `main`.
 
-Live smoke check run on 24 Dec 2026: `/api/health` returned `ok: true` with DB ok; `/api/tick` with the configured secret returned 200; the Supabase `pg_cron` job fired and received HTTP 200 from `/api/tick`; customer chat and ops screens were checked in a browser (screenshots above).
+Live smoke check run on 26 Dec 2026: `/api/health` returned `ok: true`, `db.ok: true`, `ENABLE_EVAL_HOOKS: true`; migrations `001`–`008` applied on Supabase (including `telegram_links`); `/api/pincode` and `/api/voice` return `401` without ops auth; `/api/ops/simulate` returns `405` on GET (route live); Telegram webhook POST returns `404` while `TELEGRAM_*` is unset; `/api/tick` runs every minute through `pg_cron`; customer chat and ops screens were re-captured in a browser (screenshots above).
 
 ## Safety notes
 
@@ -264,9 +297,9 @@ Live smoke check run on 24 Dec 2026: `/api/health` returned `ok: true` with DB o
 
 ## Known limits
 
-- No real WhatsApp/SMS channel integration; chat links and in-system reminders are the pilot stand-ins.
+- Provider credentials are optional: WhatsApp Cloud API, Telegram bot and Twilio voice adapters are env-gated and run in mock/capture mode without them; tokenized chat links and in-system reminders remain the pilot default.
 - Message bodies are stored as plaintext chat history in Postgres for the ops desk; PII is masked from LLM/logs and outbox payloads are encrypted, but message-body encryption/retention is a next step before production.
-- Eval hooks rely on `ENABLE_EVAL_HOOKS=true` and rate limiting rather than a shared eval secret. Keep enabled only for controlled evaluation/demo windows.
+- Eval hooks rely on `ENABLE_EVAL_HOOKS=true` and rate limiting rather than a shared eval secret (currently enabled on live). Keep enabled only for controlled evaluation/demo windows.
 - Batch outbox reconciliation uses safe generic confirmation templates because full per-turn context is not persisted on outbox rows.
 - Supabase free-tier projects can pause on inactivity; the minute tick keepalive mitigates this until 31 Jan.
 - No dedicated payment collection; the TMS sends the prepaid link.
@@ -283,9 +316,11 @@ Live smoke check run on 24 Dec 2026: `/api/health` returned `ok: true` with DB o
 - [docs/handover.md](./docs/handover.md) — final handover, ops runbook, manual steps, next improvements
 - [docs/handoff.md](./docs/handoff.md) — layer-by-layer build handoff log
 - [docs/ai-usage-log.md](./docs/ai-usage-log.md) — AI assistance and verification log
+- [docs/timeline-report.md](./docs/timeline-report.md) — git-derived project timeline (7/30/90-day and total)
+- [docs/diagrams.md](./docs/diagrams.md) — mermaid flowcharts, graph definitions, and visual asset index
 - [docs/review-layers-1-4.md](./docs/review-layers-1-4.md), [docs/compatibility-layers-1-5.md](./docs/compatibility-layers-1-5.md) — historical review snapshots (kept as audit trail)
-- Screenshots and diagrams: [docs/images/](./docs/images/)
-- **Live text state docs** (generated during verification, replace static screenshots):
+- Screenshots and diagrams: [docs/images/](./docs/images/) — live PNG screenshots (`landing`, `landing-dark`, `customer-chat`, `customer-chat-order`, `customer-chat-dark`, `ops-login`, `ops-queue`, `ops-analytics`, `ops-queue-list`, `ops-console-dark`, `ops-detail`, `ops-takeover`, `demo-launcher`, `demo-launcher-form`), SVG diagrams (`architecture.svg`, `one-turn-flow.svg`, `scheduling.svg`), and live text snapshots
+- **Live text state docs** (generated during verification, complement the screenshots):
   - [docs/images/ops-console-live.txt](./docs/images/ops-console-live.txt) — Ops console queue, metrics, auth, dark mode
   - [docs/images/customer-chat-live.txt](./docs/images/customer-chat-live.txt) — Customer chat flow, quick replies, order summary, confirmation gate
   - [docs/images/ops-queue-live.txt](./docs/images/ops-queue-live.txt) — Ops queue waiting-time banner, metric cards, 7-day counts, auth
@@ -295,7 +330,6 @@ Live smoke check run on 24 Dec 2026: `/api/health` returned `ok: true` with DB o
   - [docs/images/architecture-live.txt](./docs/images/architecture-live.txt) — System diagram, layer boundaries, data model, trade-offs, scheduling
   - [docs/images/one-turn-flow-live.txt](./docs/images/one-turn-flow-live.txt) — Full turn sequence, core/LLM/TMS interaction, key properties
   - [docs/images/scheduling-live.txt](./docs/images/scheduling-live.txt) — Tick cron, pg_cron, secrets, verification
-- [docs/diagrams.md](./docs/diagrams.md) — mermaid flowcharts, graph definitions, and visual asset index
 
 ## Extra things we've done (beyond the minimal pilot scope)
 
@@ -305,7 +339,7 @@ We exceeded the minimum pilot requirements in these areas:
 - **Next.js 16.5.3 + React 19 + zod 4.6.7** upgrade — latest stable versions with full TypeScript strict mode
 - **ESLint 9 flat config** — replaced deprecated `.eslintrc.json` with `eslint.config.mjs`; disabled `react-hooks/set-state-in-effect` with comment (intentional mount/auth fetch + sessionStorage hydration); `@typescript-eslint/no-unused-vars` with `argsIgnorePattern ^_`
 - **Dark mode on chat + ops** — `.dark .text-white` → `dark:text-gray-800` overrides; full dark mode toggle; metric cards and header adapt; `components/error-boundary.tsx` deleted as unused
-- **All 57 test files pass** + 364 tests (14 DB-gated suites skip without `DATABASE_URL`); `npm run typecheck` clean; `npm run build` (Next 16.5.3); `npm audit --omit=dev` = 0 vulnerabilities
+- **All 61 test files resolved**: 58 pass + 3 DB-gated suites skip without `DATABASE_URL` (366 tests pass, 14 skipped); `npm run typecheck` clean; `npm run build` (Next 16.5.3); `npm audit --omit=dev` = 0 vulnerabilities
 
 **Multilingual (4 languages)**
 - **English, Hindi, Tamil, Hinglish** complete with template dictionaries (`lib/agent/templates.ts`): 97+ templates per language
@@ -326,21 +360,21 @@ We exceeded the minimum pilot requirements in these areas:
 - **TMS client**: 8s timeout, exponential backoff, 429 `Retry-After`, nested `{data:...}` unwrap, retries on timeout/network error
 - **Outbox idempotency**: `sha256(tenant|ndr|action|canonical_json(payload))`; one intent → one key; tick reclaims stale `processing` rows after 120s; DB uniqueness prevents conflicting outcomes
 - **Eval hooks**: `ENABLE_EVAL_HOOKS` flag-gated; routes return 404 unless `"true"`; rate-limited; never echo `tms_api_key`
-- **Environment gating**: all optional features (`ENABLE_AI_SUMMARY`, `WHATSAPP_*`, `OPS_AGENT_USERS`) env-gated; fail-closed on missing/invalid `ENCRYPTION_KEY`
+- **Environment gating**: all optional features (`ENABLE_AI_SUMMARY`, `WHATSAPP_*`, `TELEGRAM_*`, `TWILIO_*`, `OPS_AGENT_USERS`) env-gated; fail-closed on missing/invalid `ENCRYPTION_KEY`
 
 **New features beyond pilot scope**
-- **Pincode serviceability API** (`app/api/pincode/route.ts`): REST endpoint checking pincode serviceability; pilot uses hardcoded list, production queries DB
-- **Brand config layer** (`lib/brand/config.ts`): `BrandConfig` type with `allowedActions`, `tone`, `costPerRescue`, `templateOverrides`, `restrictedWords`; `getBrandConfig()` and `getBrandConfigWithOverrides()` functions; `BrandConfigForm` for UI configuration
-- **Cost quantification** (`lib/agent/engine.ts`): `rescueCost` field in `AgentState`; accumulates `costPerRescue` (₹150 default) per confirmed outcome; integrated into `handlePostDone()` 
-- **Live text state docs** (`docs/images/*.txt`): 10 documents replacing static screenshots, generated during verification with current verified state of each page
-- **Telegram bot alternative** (conceptual): framework built for multi-channel support; WhatsApp webhook integration primary; Telegram bot architecture prepared but not fully implemented
+- **Pincode serviceability API** (`GET /api/pincode`, ops auth): validates 6-digit pincode against the pilot list (`110001`–`110010`, `400001`–`400010`, `560001`–`560010`); production would query a DB.
+- **Brand config layer** (`lib/brand/config.ts`): `BrandConfig` type with `allowedActions`, `tone`, `costPerRescue` (₹150 default), `templateOverrides`, `restrictedWords`, `dateFormat`/`numberFormat`; `getBrandConfig()`, `getBrandConfigWithOverrides()`, `brandConfigToForm`.
+- **Cost quantification** (`lib/agent/engine.ts`): `rescueCost` field in `AgentState`; accumulates `costPerRescue` (₹150 default) per confirmed outcome; integrated into `handlePostDone()`.
+- **Multi-channel adapters** (env-gated, mock until credentials): WhatsApp Cloud API webhook/client/service; Telegram bot (`lib/telegram`: `/start <token>` linking, `telegram_links` migration `008`, `tg:<update_id>` dedupe, reply send); Twilio voice (`lib/twilio` REST `<Say>`, no SDK, mock calls; `GET/POST /api/voice` behind ops auth); mock inbound simulator `POST /api/ops/simulate` for WhatsApp/Telegram without external calls.
+- **Live screenshots + text state docs**: browser-captured PNGs for landing, customer chat (light/dark), ops login/queue/analytics/detail/takeover (light/dark) and demo launcher under `docs/images/`, plus 10 live text snapshots (`docs/images/*-live.txt`).
 
 **Docs & transparency**
 - `docs/codebase-knowledge.md` — compact map of files, contracts, conventions (so future sessions avoid re-reading the whole repo)
-- `docs/timeline-report.md` — 7-day/30-day/90-day/total project timeline
+- `docs/timeline-report.md` — 7-day/30-day/90-day/total project timeline derived from git history
 - `docs/handoff.md` — layered handoff notes (format from `AGENTS.md`/`PLAN.md` §10)
-- Live text state docs (`docs/images/*.txt`) replacing static screenshots, generated during verification
-- `README.md` fully updated: env table, test logins, feature status rows, migrations `001`-`007`, env table, test logins, API routes, test file count
+- `docs/diagrams.md` — mermaid flowcharts (rescue loop, ops auth, eval gates, timeline events, architecture, channels) + visual asset index
+- `README.md` fully updated: env table, test logins, feature status rows, migrations `001`–`008`, API routes (incl. Telegram/Twilio/pincode/simulate), test counts, screenshots
 
 **Platform**
 - **GitHub repo**: public at `https://github.com/Sagar0810k/AccioJobs-FDE-project`; `origin/main` synchronized with this session
@@ -348,8 +382,6 @@ We exceeded the minimum pilot requirements in these areas:
 - **Browser verification**: incognito-verified ops console with metric cards, alerts, auth card, dark mode, search filtering
 
 ## AI usage
-
-See [docs/ai-usage-log.md](./docs/ai-usage-log.md) for dated entries covering what was asked, what was kept, what changed, and how it was checked.
 
 See [docs/ai-usage-log.md](./docs/ai-usage-log.md) for dated entries covering what was asked, what was kept, what changed, and how it was checked.
 

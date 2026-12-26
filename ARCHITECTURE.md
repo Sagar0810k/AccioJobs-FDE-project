@@ -2,7 +2,7 @@
 
 Dellivery NDR Rescue is a rules-first, multilingual NDR (non-delivery report) rescue chat system. It reaches a customer after a failed delivery attempt, captures one confirmed outcome, and writes it back to the TMS safely.
 
-**Implementation status (24 Dec 2026):** Layers 1–11 are implemented for the pilot scope. Eval hooks are present behind `ENABLE_EVAL_HOOKS` (currently `false` on the live deployment). Tick scheduling is live via Supabase `pg_cron` every minute, with a daily Vercel cron fallback.
+**Implementation status (26 Dec 2026):** Layers 1–11 and all 15 checklist follow-ups are implemented for the pilot scope. Eval hooks are enabled on the live deployment (`ENABLE_EVAL_HOOKS=true`, verified via `/api/health`). Tick scheduling is live via Supabase `pg_cron` every minute, with a daily Vercel cron fallback. Channel adapters (WhatsApp Cloud API, Telegram bot, Twilio voice) are env-gated and run in mock/capture mode until credentials are configured.
 
 ## System Diagram
 
@@ -15,9 +15,12 @@ flowchart LR
   TMS[TMS Sandbox API] -->|webhook/poll tick| APP[Next.js app on Vercel]
   APP --> CORE[Pure agent core · lib/agent]
   APP -->|ambiguous only, masked input| LLM[LLM JSON fallback · lib/llm]
+  APP --> CHAN[Channel adapters · WhatsApp / Telegram / Twilio]
+  CHAN -.->|env-gated, mock until creds| PROV[Provider APIs]
   APP --> DB[(Supabase Postgres)]
   APP -->|idempotent write-back| TMS
   CUST[Customer chat /c/token] --> APP
+  CH[WhatsApp / Telegram webhooks] --> CHAN
   OPS[Ops console /ops] --> APP
   APP --> OUTBOX[Outbox + timeline events]
 ```
@@ -31,8 +34,10 @@ flowchart LR
 | `lib/service/` | Orchestrator, sync, outbox, reminders, eval, keepalive | Owns transactions, leases, idempotency, TMS execution, timeline events |
 | `lib/tms/` | TMS client, retry/backoff, 429 handling, rate limiter | Only folder that talks to the TMS |
 | `lib/llm/` | Masking, schema, provider call, usage | Only folder that calls the model; receives masked text only |
+| `lib/telegram/`, `lib/whatsapp/`, `lib/twilio/` | Channel adapters: webhook parsing/verification, inbound mapping, outbound sends | Only folders that call provider APIs; env-gated, mock/capture mode without credentials |
+| `lib/ops/`, `lib/brand/` | Canned replies, waiting-time alerts (`now` passed in); brand config, cost per rescue, restricted words | Pure helpers/config; no I/O or clock reads |
 | `lib/db/` | Pool, migrations, query helpers | Only folder that talks to Postgres |
-| `lib/security*.ts`, `lib/env.ts`, `lib/ops-auth.ts` | Encryption/hash fail-closed, env validation, rate limits, ops auth | Shared safety primitives |
+| `lib/security*.ts`, `lib/env.ts`, `lib/ops-auth.ts`, `lib/ops-auth-db.ts` | Encryption/hash fail-closed, env validation, shared rate limits, ops auth sessions/lockout | Shared safety primitives |
 
 ## One Customer Turn
 
@@ -79,6 +84,7 @@ Key properties of the turn:
 6. **Timeout means unknown.** Network/timeout errors remain retryable (`retryable_unknown`) and are retried via tick with the same key. 429/5xx retry with backoff; terminal 4xx marks failed and hands off.
 7. **STOP is local-first.** It upserts `opt_outs`, moves the conversation to `OPTED_OUT` in the same transaction, and still queues/retries the TMS opt-out write. No bot messages after opt-out.
 8. **No server-memory state.** Conversation leases, outbox claims, opt-outs, dedupe, reminders, and rate-limit counters live in Postgres.
+9. **Channel-agnostic inbound.** Chat links, WhatsApp webhooks, Telegram webhooks and the mock simulator all enter the same orchestrator; channel adapters only verify/dedupe, map to a conversation, and deliver replies.
 
 ## Scheduling and Runtime Gates
 
@@ -99,11 +105,25 @@ One tick is bounded and safe to repeat:
 - Insert + delete one `keepalive_pings` row so the free Supabase project stays active.
 - Return counts only (no secrets/PII).
 
-`ENABLE_EVAL_HOOKS=true` exposes `POST /api/eval/conversations` and `POST /api/eval/conversations/[id]/messages`. When off, both return `404`. Eval requests are rate-limited and never echo `tms_api_key`. Full scheduler runbook: [docs/scheduler.md](./docs/scheduler.md).
+`ENABLE_EVAL_HOOKS=true` exposes `POST /api/eval/conversations` and `POST /api/eval/conversations/[id]/messages` (live: enabled). When off, both return `404`. Eval requests are rate-limited and never echo `tms_api_key`. Full scheduler runbook: [docs/scheduler.md](./docs/scheduler.md).
+
+## Channels and Mock Mode
+
+Every customer channel feeds the same orchestrator, agent core, and outbox. Provider adapters are env-gated and stay quiet/mock until credentials are set, so the pilot works with chat links alone.
+
+| Channel | Inbound | Outbound | Gate / dedupe |
+|---|---|---|---|
+| Tokenized chat `/c/[token]` | `GET`/`POST /api/chat/[token]` | JSON replies polled by the UI (`after_id`) | Public token, shared hashed rate limit, `client_id` |
+| WhatsApp Cloud API | `GET` verify handshake / `POST` HMAC `x-hub-signature-256` on `/api/webhooks/whatsapp` | Graph API text messages | All four `WHATSAPP_*` vars; phone-hash candidates → conversation; `wa:<id>` dedupe |
+| Telegram bot | `POST /api/webhooks/telegram` with timing-safe `x-telegram-bot-api-secret-token` | Bot API `sendMessage` | `TELEGRAM_BOT_TOKEN` + `TELEGRAM_WEBHOOK_SECRET`; `/start <public_token>` links chat in `telegram_links` (migration `008`); `tg:<update_id>` dedupe |
+| Mock simulator | `POST /api/ops/simulate` (ops auth) | Replies captured and returned, nothing sent | Exercises WhatsApp/Telegram inbound through the real agent |
+| Twilio voice | n/a (ops-initiated outbound) | `POST /api/voice` starts a `<Say>` TwiML call over Twilio REST; `GET /api/voice?callSid=` reads status | Ops auth; all three `TWILIO_*` vars required for real calls, otherwise mock `MOCK…` results |
+
+Ops auth: named agents (`OPS_AGENT_USERS` bootstrapped into `ops_users`, scrypt hashes, 12h `ops_sessions` bearer tokens) or shared `OPS_PASSWORD` fallback via header/Bearer/Basic. Login is rate-limited through the shared DB bucket and locked out after 5 failures per username or 20 per hashed IP in 15 minutes (`429 too_many_attempts`). `GET /api/pincode` checks a 6-digit pincode against the pilot list (ops auth).
 
 ## Data Model
 
-Defined in `lib/db/migrations/001_init.sql` through `006_*` (runner: `scripts/migrate.mjs`, advisory lock + `schema_migrations` ledger).
+Defined in `lib/db/migrations/001_init.sql` through `008_telegram_links.sql` (runner: `scripts/migrate.mjs`, advisory lock + `schema_migrations` ledger).
 
 ```mermaid
 erDiagram
@@ -113,6 +133,7 @@ erDiagram
   CONVERSATIONS ||--o{ OUTBOX : triggers
   CONVERSATIONS ||--o{ EVENTS : records
   CONVERSATIONS ||--o{ LLM_USAGE : logs
+  CONVERSATIONS ||--o{ TELEGRAM_LINKS : links
   TENANTS ||--o{ TMS_CALLS : rate_limits
   TENANTS ||--o{ OPT_OUTS : scopes
 
@@ -173,9 +194,14 @@ erDiagram
     text type
     jsonb detail
   }
+
+  TELEGRAM_LINKS {
+    text chat_id PK
+    uuid conversation_id FK
+  }
 ```
 
-Additional tables: `opt_outs` (tenant + phone hash scoped), `llm_usage` (tokens/cost), `tms_calls` (tenant-scoped rate limiter), `sync_state` (pagination cursor), `keepalive_pings` (kept near-empty), `schema_migrations` (runner ledger).
+Additional tables: `opt_outs` (tenant + phone hash scoped), `llm_usage` (tokens/cost), `tms_calls` (tenant-scoped rate limiter), `sync_state` (pagination cursor), `keepalive_pings` (kept near-empty), `schema_migrations` (runner ledger), `rate_limit_buckets` + `take_rate_limit()` (shared hashed rate limits), `ops_users` / `ops_sessions` / `ops_login_attempts` (agent logins, sessions, lockout audit), `telegram_links` (Telegram chat → conversation).
 
 Protection at rest:
 
@@ -210,6 +236,9 @@ Protection at rest:
 | Confirmation arrives a day later | Engine rechecks date still in valid IST window / slot not past |
 | Same phone in two tenants | Opt-out scoped by `(tenant_id, phone_hash)` |
 | Eval hooks off | `/api/eval/*` returns 404 |
+| Channel env vars unset | WhatsApp/Telegram webhooks return 404; Telegram send is a no-op; Twilio returns mock `MOCK…` results; `/api/ops/simulate` still exercises inbound logic |
+| Provider retries a webhook | WhatsApp `wa:<id>` / Telegram `tg:<update_id>` stored as `client_id`; duplicate is ignored |
+| Ops login brute force | Shared bucket + lockout after 5 fails/username or 20/hashed IP per 15 min → 429 `too_many_attempts`; login fails closed 503 if rate-limit DB is unavailable |
 
 ## Trade-offs
 
@@ -220,7 +249,8 @@ Protection at rest:
 | Polling + webhook trigger | Simple, recovers missed webhooks | Small sync delay |
 | Postgres as queue/rate limiter | One service, transactional with product data | Limited throughput vs dedicated queue |
 | Handoff on doubt | Fewer wrong writes | More desk work |
-| Tokenized chat link instead of WhatsApp | No channel dependency for pilot | No real WhatsApp/SMS delivery yet |
+| Tokenized chat link as default channel | No provider dependency for pilot | WhatsApp/Telegram/Twilio adapters need real credentials to go live |
+| Postgres rate limits (`take_rate_limit`) | One store, transactional, hashed keys | Slower than in-memory under heavy load |
 
 ## Scaling Path
 
@@ -232,5 +262,6 @@ Protection at rest:
 
 - Message bodies stay plaintext in DB for ops history; PII is masked from LLM/logs and crypto is fail-closed for keys/PII/outbox. Message-body encryption/retention policy is a production follow-up.
 - Batch outbox completion after async reconciliation uses safe generic confirmation templates because full per-turn context is not stored on outbox rows.
-- Eval hooks have env gating + rate limit, not a separate shared secret; keep them enabled only for controlled evals/demos.
+- Eval hooks have env gating + rate limit, not a separate shared secret; live currently has them enabled for evaluation — disable for long-lived production.
+- Channel adapters are env-gated and tested with mocks; no production provider credentials are stored in the repo.
 - `ENCRYPTION_KEY` rotation is not automated.

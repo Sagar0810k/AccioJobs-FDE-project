@@ -2,7 +2,7 @@ OPS CONVERSATION DETAIL — LIVE STATE (vercel.app, incognito-verified)
 =================================================================
 
 URL: https://acciojobs-fde-project.vercel.app/ops/<case-id>
-Last verified: 2026-12-25 (this session)
+Last verified: 2026-12-26 (live re-check)
 
 PAGE LAYOUT:
 - Ops header with Brand, Home, Demo, Refresh, Sign out, Ops console link, DarkModeToggle
