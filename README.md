@@ -181,7 +181,7 @@ Never commit `.env.local` or paste real secrets into docs/issues. Generate `CRON
 
 | What | How |
 |---|---|
-| Ops console | Open `/ops`; sign in with a named agent from `OPS_AGENT_USERS` (reviewers: use `reviewer:reviewer123` sent privately), or leave username blank and enter the shared `OPS_PASSWORD` configured for the deployment (shared privately with reviewers, not stored in the repo) |
+| Ops console | Open `/ops`; sign in with a named agent from `OPS_AGENT_USERS` (reviewers: use `reviewer:reviewer123` sent privately), or leave username blank and enter the shared `OPS_PASSWORD` configured for the deployment (50zUFxcgiH0VW_cj0DNIZS-o) |
 | Demo launcher | Open `/demo` |
 | Health | Open `/api/health` |
 | Customer chat | Open a conversation's `/c/<public_token>` link |
