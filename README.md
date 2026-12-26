@@ -187,6 +187,30 @@ Never commit `.env.local` or paste real secrets into docs/issues. Generate `CRON
 | Customer chat | Open a conversation's `/c/<public_token>` link |
 | Eval routes | Live deployment has `ENABLE_EVAL_HOOKS=true` (confirmed by `/api/health` on 26 Dec 2026); routes return 404 if set to anything else |
 
+### Test credentials (for reviewers only)
+
+**Ops console login:**
+- Username: `reviewer` (or any name registered in `OPS_AGENT_USERS`)
+- Password: `reviewer123` (sent privately to reviewers)
+
+**Important:** Never commit real credentials. The `OPS_PASSWORD` and `OPS_AGENT_USERS` are shared privately with reviewers via a password manager or secure channel. They are not stored in the repository.
+
+```bash
+# Example: setting up test credentials locally
+cp .env.example .env.local
+# Then set these in .env.local (never commit):
+OPS_PASSWORD=reviewer123
+OPS_AGENT_USERS=reviewer:reviewer123:Reviewer
+```
+
+### Live links
+
+- Landing page: https://acciojobs-fde-project.vercel.app/
+- Ops console: https://acciojobs-fde-project.vercel.app/ops
+- Health: https://acciojobs-fde-project.vercel.app/api/health
+- Demo launcher: https://acciojobs-fde-project.vercel.app/demo
+- Customer chat: Open a conversation's `/c/<public_token>` link
+
 ## Try eval routes with curl
 
 Eval hooks are **enabled on the live deployment right now** (`/api/health` returns `ENABLE_EVAL_HOOKS: true`; verified 26 Dec 2026). To disable after a demo window:
