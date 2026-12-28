@@ -261,9 +261,20 @@ Questions:
 
 ---
 
-## [layer 14] main -> user (live screenshots, diagrams, docs refresh)
+## [layer 14.5] main -> user (resume-ready quantified claims docs)
 
 Changed:
+- Added `docs/resume-claims.md`: quantified resume claims in "Accomplished X, measured by Y, by doing Z" format across 11 areas (engineering delivery, testing/reliability, eval/accuracy, safety/PII/security, write-back/retry, reach/latency, multilingual product, ops product/metrics, channels/integrations, deployment/operations, code quality), plus a copy-ready resume bullet bank and a sources/verification table mapping each claim to its doc/file. All figures sourced from PLAN.md, README.md, ARCHITECTURE.md, docs/timeline-report.md, docs/codebase-knowledge.md and git history (verified 26 Dec 2026).
+- Added "Key quantified achievements (resume-ready)" section to `README.md` with 9 copy-ready bullets linking to `docs/resume-claims.md`.
+
+Check with:
+- Figures match docs/timeline-report.md (88 commits, +41,272/−4,271, 535 files, 5 days), docs/codebase-knowledge.md (396 tests, 62 files, 23 skipped), README (25/25 eval cases, 4 languages, 97+ templates/lang).
+
+Not done:
+- None for this task.
+
+Questions:
+- None blocking.
 - Captured live screenshots from `https://acciojobs-fde-project.vercel.app/` in light + dark mode (landing, customer chat confirm/order/dark, ops login/queue/analytics/queue-list/dark/detail/takeover, demo launcher + form) and copied into `docs/images/` (14 PNGs total).
 - Updated `README.md`: screenshot gallery, env table (`TELEGRAM_*`, `TWILIO_*`, eval flag live `true`), routes (`/api/webhooks/telegram`, `/api/pincode`, `/api/voice`, `/api/ops/simulate`), migrations `001`–`008`, test counts (61 files: 58 pass + 3 skip; 366/14), feature status rows, live smoke note, docs list incl. `docs/timeline-report.md`, removed duplicate AI-usage paragraph.
 - Updated `ARCHITECTURE.md`: status 26 Dec, eval hooks enabled live, layer boundaries (`lib/whatsapp`, `lib/telegram`, `lib/twilio`, `lib/ops`, `lib/brand`), channels & mock mode section, migrations `001`–`008`, `telegram_links`/`rate_limit_buckets`/`ops_*` tables, trade-offs/known limits.

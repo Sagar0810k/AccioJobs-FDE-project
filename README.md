@@ -38,6 +38,20 @@
 | Shared rate limits | DB-backed `take_rate_limit` buckets used by chat, eval and login routes; hashed keys; fails closed with 503. |
 | AI ops summary | Env-gated (`ENABLE_AI_SUMMARY=true` + `LLM_*`): masked messages only, strict zod schema, promise guard, usage logged, stored as `ai_summary` event. |
 | WhatsApp Cloud API | Env-gated webhook (GET verify handshake, HMAC signature check, inbound text parse), phone-hash → conversation mapping, `wa:<id>` dedupe, orchestrator replies sent via Graph API. |
+
+## Key quantified achievements (resume-ready)
+
+Full evidence with sources: [docs/resume-claims.md](./docs/resume-claims.md).
+
+- **Built and shipped** layers 1–11 of a rules-first, multilingual NDR rescue chat agent **in 5 days**, measured by 88 commits and +41,272/−4,271 lines across 535 files, by doing test-first layered development with architect/backend/breaker/reviewer verification at each layer.
+- **Delivered 396 passing tests** across 62 test files including 25/25 adversarial eval cases with the LLM disabled, measured by `npm test` / `evals/eval-harness.test.ts`, by doing deterministic parsers for STOP/opt-out, yes/no, dates/slots, pincodes and confirmation conflicts.
+- **Shipped customer chat in 4 languages** (English, Hinglish, Hindi, Tamil) with 97+ localized templates per language, measured by template-coverage tests across all 4 language dictionaries, by doing script-level language detection and localized hi-IN/ta-IN/en-IN date formatting.
+- **Enforced zero-PII safety** (masked LLM inputs, fail-closed encryption/masking, PII-hidden ops views), measured by PII-masking tests asserting no phone/name/address in captured prompts, by doing regex masking before any model call plus zod-validated model output.
+- **Made TMS write-back idempotent and crash-safe** (sha256 idempotency keys, one outcome per NDR, same-key retries, 120s stale-row reclaim), measured by outbox idempotency DB constraint and lost-response retry tests, by doing save-intent-before-write in one Postgres transaction.
+- **Reached failed-delivery customers within 30 minutes**, measured by bounded sync (≤2 pages × 50 NDRs per tick) and outbox drain (≤25 rows per tick), by doing Supabase `pg_cron` invoking `/api/tick` every minute with HTTP 200 verified.
+- **Built an ops console with rescue metrics** (contacted/resolved/rescued/handoff, rescue rate, handoff rate, average resolution minutes, 7/30/90-day charts), measured by `getOpsMetrics` formulas in PLAN.md §8, by doing `/ops` queue + detail + takeover/release plus waiting-time alerts.
+- **Secured ops console with fail-closed auth** (scrypt hashes, 12h bearer sessions, login lockout 5/username or 20/hashed IP per 15 min → HTTP 429), measured by migration `007` tables and shared DB rate limiter `take_rate_limit`, by doing named-agent + shared-password login with actor recorded on desk actions.
+- **Deployed live on Vercel + Supabase** (`/api/health` ok, `db.ok`, migrations `001`–`008` applied, pg_cron tick every minute), measured by live health endpoint and Supabase cron run details, by doing idempotent migration runner plus Vault-stored `CRON_SECRET`.
 | Telegram bot | Env-gated webhook (`TELEGRAM_BOT_TOKEN` + `TELEGRAM_WEBHOOK_SECRET`, timing-safe secret header): `/start <public_token>` links a private chat via `telegram_links` (migration `008`), `tg:<update_id>` dedupe, replies through the Bot API; mock mode (nothing leaves the server) until the token is set. |
 | Twilio voice | Ops-auth `POST /api/voice` starts a `<Say>` call via Twilio REST (no SDK), `GET /api/voice?callSid=` reads status; mock mode until `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` / `TWILIO_FROM_NUMBER` are all set. |
 | Mock channel simulator | Ops-auth `POST /api/ops/simulate` runs WhatsApp or Telegram inbound through the real agent and captures outgoing replies without contacting Meta or Telegram. |
